@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+source "$(dirname -- "${BASH_SOURCE[0]}")/common"
+unset PEAKFLOW_LOCAL_REVIEW PEAKFLOW_E2E_WEB_PORT
+export PEAKFLOW_REGISTRATION_ENABLED=1
+cd "$root"
+export PEAKFLOW_RUNTIME=test
+mode=${1:-all}
+[[ "$mode" == all || "$mode" == unit ]] || { echo 'Usage: scripts/check [all|unit]' >&2; exit 1; }
+"$uv_bin" lock --project backend --check
+"$uv_bin" run --project backend --frozen python scripts/check_python_structure.py
+"$uv_bin" run --project backend --frozen ruff check backend scripts
+"$uv_bin" run --project backend --frozen ruff format --check backend scripts
+"$uv_bin" run --project backend --frozen mypy --config-file backend/pyproject.toml backend/src backend/tests backend/migrations scripts/check_repositories.py scripts/check_python_structure.py
+if [[ "$mode" == all ]]; then
+  scripts/local-services up -d --wait
+  "$uv_bin" run --project backend --frozen pytest backend/tests
+else
+  "$uv_bin" run --project backend --frozen pytest backend/tests -m 'not integration'
+fi
+scripts/contracts --check
+npm --prefix frontend run build
+npm --prefix frontend test
+if [[ "$mode" == all ]]; then
+  npm --prefix frontend run e2e
+fi

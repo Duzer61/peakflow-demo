@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+source "$(dirname -- "${BASH_SOURCE[0]}")/common"
+cd "$root"
+export PEAKFLOW_RUNTIME=development PEAKFLOW_REGISTRATION_ENABLED=1
+unset PEAKFLOW_LOCAL_REVIEW
+case "${1:-}" in
+  worker) exec "$uv_bin" run --project backend --frozen celery -A peakflow.mail.tasks:app worker --hostname=mail@%h -Q mail --pool=prefork --concurrency=1 --prefetch-multiplier=1 --loglevel=WARNING --without-gossip --without-mingle --without-heartbeat ;;
+  maintenance) exec "$uv_bin" run --project backend --frozen python -m peakflow.mail.tasks ;;
+  *) echo 'Usage: scripts/dev-mail worker|maintenance' >&2; exit 1 ;;
+esac

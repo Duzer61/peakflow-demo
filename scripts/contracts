@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+source "$(dirname -- "${BASH_SOURCE[0]}")/common"
+cd "$root"
+mode=${1:---check}
+[[ "$mode" == --check || "$mode" == --write ]] || { echo 'Usage: scripts/contracts [--check|--write]' >&2; exit 1; }
+contract_tmp=$(mktemp -d)
+trap 'rm -rf -- "$contract_tmp"' EXIT
+"$uv_bin" run --project backend --frozen python -m peakflow.contract.export "$contract_tmp/openapi.json"
+frontend/node_modules/.bin/openapi-typescript "$contract_tmp/openapi.json" -o "$contract_tmp/schema.d.ts" >/dev/null
+"$uv_bin" run --project backend --frozen python -c 'import json,sys; from pathlib import Path; schema=json.loads(Path(sys.argv[1]).read_text()); Path(sys.argv[2]).write_text(json.dumps(schema["x-form-constraints"],ensure_ascii=False,sort_keys=True,indent=2)+"\n")' "$contract_tmp/openapi.json" "$contract_tmp/constraints.json"
+if [[ "$mode" == --write ]]; then
+  mkdir -p backend/api frontend/src/api
+  cp "$contract_tmp/openapi.json" backend/api/openapi.json
+  cp "$contract_tmp/schema.d.ts" frontend/src/api/schema.d.ts
+  cp "$contract_tmp/constraints.json" frontend/src/api/constraints.json
+else
+  cmp -s backend/api/openapi.json "$contract_tmp/openapi.json" || { echo 'OpenAPI drift: run scripts/contracts --write' >&2; exit 1; }
+  cmp -s frontend/src/api/schema.d.ts "$contract_tmp/schema.d.ts" || { echo 'Client types drift: run scripts/contracts --write' >&2; exit 1; }
+  cmp -s frontend/src/api/constraints.json "$contract_tmp/constraints.json" || { echo 'Form constraints drift: run scripts/contracts --write' >&2; exit 1; }
+fi
+echo "Contract $mode OK"

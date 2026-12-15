@@ -1,0 +1,10 @@
+{
+  "dependencies": {
+    "node": "24.22.2",
+    "npm": "12.2.1"
+  },
+  "private": true,
+  "allowScripts": {
+    "node@24.22.2": true
+  }
+}

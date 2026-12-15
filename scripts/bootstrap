@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+bootstrap_node=$(command -v node)
+bootstrap_npm=$(command -v npm)
+source "$(dirname -- "${BASH_SOURCE[0]}")/common"
+cd "$root"
+mkdir -p .local
+if [[ ! -x .local/tooling/bin/python ]]; then
+  if command -v uv >/dev/null; then
+    uv venv .local/tooling --python python3
+  else
+    python3 -m venv .local/tooling
+  fi
+fi
+if [[ ! -x "$uv_bin" ]]; then
+  if command -v uv >/dev/null; then
+    uv pip install --python .local/tooling/bin/python uv==0.13.6
+  else
+    .local/tooling/bin/python -m pip install uv==0.13.6
+  fi
+fi
+[[ $("$uv_bin" --version) == 'uv 0.13.6'* ]] || { echo 'Expected uv 0.13.6' >&2; exit 1; }
+"$uv_bin" sync --project backend --python 3.14.10 --locked
+"$bootstrap_node" "$bootstrap_npm" ci --prefix toolchain --loglevel=error --no-audit --no-fund
+hash -r
+[[ $(node --version) == v24.22.2 ]] || exit 1
+[[ $(npm --version) == 12.2.1 ]] || exit 1
+npm ci --prefix frontend
+frontend/node_modules/.bin/playwright install chromium

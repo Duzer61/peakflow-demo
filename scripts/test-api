@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+source "$(dirname -- "${BASH_SOURCE[0]}")/common"
+cd "$root"
+export PEAKFLOW_RUNTIME=test
+exec "$uv_bin" run --project backend --frozen python backend/tests/e2e_server.py

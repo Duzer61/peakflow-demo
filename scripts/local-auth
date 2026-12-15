@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+source "$(dirname -- "${BASH_SOURCE[0]}")/common"
+cd "$root"
+export PEAKFLOW_RUNTIME=development PEAKFLOW_REGISTRATION_ENABLED=1
+unset PEAKFLOW_LOCAL_REVIEW
+exec "$uv_bin" run --project backend --frozen python -m peakflow.auth.local "$@"

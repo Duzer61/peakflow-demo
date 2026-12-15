@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+set -euo pipefail
+docker run --rm -i --network none --entrypoint sh "${1:-peakflow-demo-web:local}" -es <<'SH'
+nginx 2>/tmp/peakflow-nginx-start.log || {
+    cat /tmp/peakflow-nginx-start.log >&2
+    exit 1
+}
+
+expect_status() {
+    expected=$1
+    path=$2
+    status=$(wget --spider -S "http://127.0.0.1:8080$path" 2>&1 |
+        awk '/^[[:space:]]*HTTP\// && !seen++ {print $2}')
+    if [ "$status" != "$expected" ]; then
+        printf '%s: ожидался HTTP %s, получен %s\n' "$path" "$expected" "${status:-нет ответа}" >&2
+        exit 1
+    fi
+}
+
+for path in '/%3Cany' /absent /ru/absent/ /en/legal/absent/ /account/absent \
+    /admin/absent /admin/users/invalid-id /admin/users/12345678-1234-1234-1234-123456789abc/absent \
+    /sitemap.xml /assets/missing.js /app.html /404.html; do
+    expect_status 404 "$path"
+done
+
+for path in / '/?action=login&language=ru' /account /admin /admin/users \
+    /admin/users/12345678-1234-1234-1234-123456789abc /ru /ru/ /en/ \
+    /ru/legal/terms/ /en/legal/privacy/ /public.css /build-info.json /robots.txt; do
+    expect_status 200 "$path"
+done
+
+for path in '/account/?action=login' /admin/ /admin/users/; do
+    expect_status 301 "$path"
+done
+SH

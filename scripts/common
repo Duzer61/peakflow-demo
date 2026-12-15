@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Общие пути инструментов, без чтения dotenv и конфигураций с доступами.
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+export PATH="$root/toolchain/node_modules/.bin:$PATH"
+export UV_CACHE_DIR="$root/.local/uv-cache"
+export UV_PYTHON_INSTALL_DIR="$root/.local/python"
+export PLAYWRIGHT_BROWSERS_PATH="$root/.local/playwright"
+export npm_config_cache="$root/.local/npm-cache"
+uv_bin="$root/.local/tooling/bin/uv"

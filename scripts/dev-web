@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+source "$(dirname -- "${BASH_SOURCE[0]}")/common"
+cd "$root"
+unset PEAKFLOW_E2E
+exec npm --prefix frontend run dev

@@ -1,0 +1,53 @@
+name: peakflow-demo
+services:
+  postgres-dev:
+    image: postgres:18-alpine@sha256:10a5c69a83035ab5239f5620d708520e8b28f5aa1f2b20143e6024532edadfb5
+    environment:
+      POSTGRES_USER: peakflow
+      POSTGRES_PASSWORD: synthetic-only
+      POSTGRES_DB: peakflow_dev
+    ports: ["127.0.0.1:55431:5432"]
+    volumes: ["postgres-dev:/var/lib/postgresql"]
+    networks: [synthetic]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U peakflow -d peakflow_dev"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+  postgres-test:
+    image: postgres:18-alpine@sha256:10a5c69a83035ab5239f5620d708520e8b28f5aa1f2b20143e6024532edadfb5
+    environment:
+      POSTGRES_USER: peakflow
+      POSTGRES_PASSWORD: synthetic-only
+      POSTGRES_DB: peakflow_test
+    ports: ["127.0.0.1:55432:5432"]
+    tmpfs: ["/var/lib/postgresql"]
+    networks: [synthetic]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U peakflow -d peakflow_test"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+  redis:
+    image: redis:8-alpine@sha256:21090af93f8324db2f0f0f4f38a7c60369d47d917e000c3423d89d2ae2883537
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports: ["127.0.0.1:56379:6379"]
+    networks: [synthetic]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+  mail:
+    image: axllent/mailpit@sha256:0790692be935ea4420d085694f7985b1f692ca6a8771ab0e0bd8ba75ac180498
+    ports: ["127.0.0.1:51025:1025", "127.0.0.1:58025:8025"]
+    networks: [synthetic]
+  mail-test:
+    image: axllent/mailpit@sha256:0790692be935ea4420d085694f7985b1f692ca6a8771ab0e0bd8ba75ac180498
+    ports: ["127.0.0.1:51026:1025", "127.0.0.1:58026:8025"]
+    networks: [synthetic]
+networks:
+  synthetic:
+    driver: bridge
+volumes:
+  postgres-dev:

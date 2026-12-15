@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+# Явный пустой env-файл исключает автоматическую загрузку .env средствами Compose.
+exec docker compose --env-file /dev/null --project-directory "$root" -f "$root/compose.dev.yaml" "$@"

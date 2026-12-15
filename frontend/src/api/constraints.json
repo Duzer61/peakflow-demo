@@ -1,0 +1,86 @@
+{
+  "admin": {
+    "bodyMax": 4000,
+    "broadcastPhrase": "ОТПРАВИТЬ ВСЕМ",
+    "searchMax": 318,
+    "subjectMax": 200
+  },
+  "birthDate": {
+    "min": "1900-01-01"
+  },
+  "calculationMethods": [
+    {
+      "ageRange": [
+        18,
+        85
+      ],
+      "effectiveOn": "2010-01-01",
+      "femaleHeight": [
+        152,
+        183
+      ],
+      "id": "nunn-gregg-1989-wright-eu-1",
+      "maleHeight": [
+        160,
+        190
+      ],
+      "sources": [
+        "https://doi.org/10.1136/bmj.298.6680.1068",
+        "https://flexicare.com/wp-content/uploads/1902368_iss_4-Mini-Wright_Peak_Expiratory_Flow_Chart.pdf",
+        "https://era.ed.ac.uk/server/api/core/bitstreams/4e819e46-25bc-46d4-9ef0-0fefdc275b36/content#page=161"
+      ]
+    }
+  ],
+  "chartDetail": {
+    "autoMonthsMinDays": 91,
+    "manualMonthsMinDays": 31,
+    "separatePeriodsMaxDays": 10
+  },
+  "code": {
+    "digits": 6,
+    "pattern": "^[0-9]{6}$"
+  },
+  "comment": {
+    "maxCodePoints": 500
+  },
+  "heightApplicability": {
+    "female": [
+      152,
+      183
+    ],
+    "male": [
+      160,
+      190
+    ]
+  },
+  "historyDays": 14,
+  "measurementDate": {
+    "min": "2010-01-01"
+  },
+  "name": {
+    "maxCodePoints": 100
+  },
+  "newEmail": {
+    "localPartPattern": "^[\\x00-\\x7f]+$"
+  },
+  "password": {
+    "maxCodePoints": 64,
+    "minCodePoints": 12,
+    "shortMaxCodePoints": 15,
+    "shortMinDistinctCodePoints": 5
+  },
+  "pef": {
+    "integer": true,
+    "max": 999,
+    "min": 1
+  },
+  "rangeCalendarYears": 5,
+  "registrationDocuments": {
+    "consent_version": "2026-11-27-draft.6",
+    "privacy_version": "2026-11-27-draft.7",
+    "terms_version": "2026-11-27-draft.4"
+  },
+  "reportComments": {
+    "maxCodePoints": 100000
+  }
+}

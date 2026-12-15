@@ -1,0 +1,53 @@
+[project]
+name = "peakflow"
+version = "0.0.0"
+description = "Локальная основа дневника пикфлоуметрии"
+requires-python = "==3.14.*"
+dependencies = [
+  "fastapi==0.162.0",
+  "uvicorn==0.54.0",
+  "pydantic-settings==2.16.2",
+  "sqlalchemy==2.1.6",
+  "psycopg[binary]==3.3.6",
+  "alembic==1.20.1",
+  "argon2-cffi==25.1.0",
+  "celery[redis]==5.6.3",
+  "reportlab==5.1.0",
+  "cryptography==50.0.2",
+]
+
+[dependency-groups]
+dev = [
+  "ruff==0.17.3",
+  "mypy==2.4.1",
+  "pytest==9.2.0",
+  "pytest-socket==0.8.1",
+  "httpx==0.28.1",
+  "aiosmtpd==1.4.6",
+  "types-reportlab==5.0.0.20261008",
+]
+
+[build-system]
+requires = ["hatchling==1.30.1"]
+build-backend = "hatchling.build"
+
+[tool.ruff]
+target-version = "py314"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "D"]
+ignore = ["D203", "D212", "D400", "D415"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D"]
+
+[tool.mypy]
+python_version = "3.14"
+strict = true
+files = ["src", "tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --disable-socket --allow-unix-socket --tb=short"
+markers = ["integration: проверка выделенных локальных сервисов"]

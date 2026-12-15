@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+cd "$root"
+export BUILDX_CONFIG="$root/.local/buildx"
+mkdir -p "$BUILDX_CONFIG"
+revision=${PEAKFLOW_BUILD_SHA:-$(git rev-parse HEAD)}
+[[ "$revision" =~ ^[a-f0-9]{40}$ ]] || exit 2
+expected_web_revision=null
+if [[ -n "${PEAKFLOW_BUILD_SHA:-}" ]]; then
+  expected_web_revision="\"$revision\""
+fi
+docker build --label "org.opencontainers.image.revision=$revision" \
+  -f backend/Dockerfile -t peakflow-demo-api:local .
+docker build --label "org.opencontainers.image.revision=$revision" \
+  --build-arg "PEAKFLOW_BUILD_SHA=${PEAKFLOW_BUILD_SHA:-}" \
+  -f frontend/Dockerfile -t peakflow-demo-web:local .
+docker run --rm --network none peakflow-demo-api:local /app/.venv/bin/python -c 'from peakflow.app import create_app; assert create_app().openapi()["paths"] == {}'
+docker run --rm --network none peakflow-demo-api:local /app/.venv/bin/alembic -c /app/alembic.ini upgrade head --sql >/dev/null
+docker run --rm --network none --entrypoint sh peakflow-demo-web:local \
+  -ec 'cd /usr/share/nginx/html
+    test -s index.html
+    grep -Fq "\"revision\":$1}" build-info.json
+    nginx -t -q' sh "$expected_web_revision"
+bash scripts/check-web-routes peakflow-demo-web:local

@@ -104,7 +104,7 @@ test("регистрация, перезагрузка кода, профиль 
     .first()
     .click();
   await page.getByLabel("Имя (необязательно)").fill("Синтетический профиль");
-  await expect(page.getByRole("link", { name: "Политика конфиденциальности" })).toHaveAttribute("href", "/ru/legal/privacy/");
+  await expect(page.getByRole("main").getByRole("link", { name: "Политика конфиденциальности" })).toHaveAttribute("href", "/ru/legal/privacy/");
   await page.getByRole("button", { name: "Сохранить", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("Изменения сохранены");
   await page.reload();

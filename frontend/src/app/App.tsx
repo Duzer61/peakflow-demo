@@ -14,7 +14,8 @@ import {
 } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import i18n from "../locales";
-import { publicLabels } from "../public/content";
+import { brandName, publicLabels } from "../public/content";
+import { legalPath, legalTitles } from "../public/legal-routes";
 import {
   ApiError,
   authApi,
@@ -60,6 +61,7 @@ function tabId() {
 function Shell() {
   const { t } = useTranslation();
   const english = i18n.language === "en";
+  const language = english ? "en" : "ru";
   const aboutDiaryPath = english ? "/en/" : "/ru/";
   const query = useQueryClient();
   const csrf = useRef("");
@@ -617,6 +619,8 @@ function Shell() {
       <footer>
         {sessionReady && !profile && registration.isSuccess && !canRegister && <>{t("registrationClosed")} · </>}
         {!guestLanding && !guestFallback && <><a href={aboutDiaryPath}>{t("aboutDiary")}</a>{" · "}</>}
+        <span>©&nbsp;{new Date().getUTCFullYear()} {brandName[language]}</span>{" · "}
+        <a href={legalPath(language, "privacy")}>{legalTitles[language].privacy}</a>{" · "}
         <span>{t("appVersion")}</span>
       </footer>
     </>

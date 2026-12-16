@@ -1,13 +1,16 @@
 import type { LegalDocument, LegalLanguage } from "./legal-routes.ts";
 
+export type LegalPart = string | { strong: string } | { text: string; href: string };
+
 type LegalSection = {
+  id?: string;
   heading: string;
-  paragraphs: readonly string[];
+  paragraphs: readonly (string | readonly LegalPart[])[];
 };
 
 export const legalPageCopy = {
-  ru: { draft: "Документ локальной демонстрации.", navigation: "Документы" },
-  en: { draft: "Local demonstration document.", navigation: "Documents" },
+  ru: { version: "Редакция", note: "Документ локальной демонстрации.", navigation: "Документы" },
+  en: { version: "Version", note: "Local demonstration document.", navigation: "Documents" },
 };
 
 export const legalContent: Record<LegalLanguage, Record<LegalDocument, readonly LegalSection[]>> = {

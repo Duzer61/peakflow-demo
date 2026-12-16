@@ -7,6 +7,8 @@ import {
 } from './content.ts';
 import { exampleWeek } from './example-week.ts';
 import { sharingMetadata } from './sharing-html.ts';
+import { legalPath, legalTitles } from './legal-routes.ts';
+import { copyrightHtml } from './footer-html.ts';
 
 export function applicationPage(html: string, atRoot: boolean) {
   if (!atRoot) {
@@ -28,6 +30,9 @@ export function applicationPage(html: string, atRoot: boolean) {
             <a href="/en/" lang="en">${publicLabels.en.about}</a>
           </div>
         </main>
+        <footer>
+          ${copyrightHtml('ru')} · <a href="${legalPath('ru', 'privacy')}">${legalTitles.ru.privacy}</a>
+        </footer>
       </noscript>
     </div>`);
 }
@@ -173,7 +178,10 @@ export function publicPage(language: PublicLanguage, registrationScript: string)
         <p class="about-note">${about.note}</p>
       </section>
     </main>
-    <footer>${c.appVersion}</footer>
+    <footer>
+      ${copyrightHtml(language)} · <a href="${legalPath(language, 'privacy')}">${legalTitles[language].privacy}</a> · <span>${c.appVersion}</span>
+    </footer>
+    <script type="module" src="/footer-year.js"></script>
     <script type="module" src="${registrationScript}"></script>
   </body></html>`;
 }

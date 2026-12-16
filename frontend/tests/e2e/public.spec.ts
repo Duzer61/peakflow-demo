@@ -1,4 +1,5 @@
 import {expect,test} from '@playwright/test';
+import {legalDocuments, legalPath, legalTitles} from '../../src/public/legal-routes';
 
 test('корень объясняет назначение дневника и ведёт на обе страницы без JavaScript', async ({browser, baseURL}) => {
   if (!baseURL) throw new Error('E2E baseURL is required');
@@ -12,6 +13,7 @@ test('корень объясняет назначение дневника и �
     await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', 'http://127.0.0.1:5173/');
     await expect(page.locator('head link[hreflang]')).toHaveCount(0);
     await expect(page.getByRole('main')).toContainText(/показания.*графики.*PDF/);
+    await expect(page.getByRole('contentinfo').getByRole('link', {name: legalTitles.ru.privacy})).toHaveAttribute('href', legalPath('ru', 'privacy'));
     for (const [name, path] of [['О дневнике', '/ru/'], ['About the diary', '/en/']] as const) {
       await page.getByRole('link', {name, exact: true}).click();
       await expect(page).toHaveURL(path);
@@ -88,6 +90,8 @@ test('пример измерений и ответы доступны гост�
       },
     ]) {
       await page.goto(locale.path);
+      const language = locale.path === '/ru/' ? 'ru' : 'en';
+      await expect(page.getByRole('contentinfo').getByRole('link', {name: legalTitles[language].privacy})).toHaveAttribute('href', legalPath(language, 'privacy'));
       const exampleLink = page.getByRole('link', {name: locale.example, exact: true});
       await expect(exampleLink).toBeVisible({timeout: 3000});
       await exampleLink.press('Enter');
@@ -277,13 +281,25 @@ test('документы по ссылкам открываются отдель
   const englishHtml = await english.text();
   expect(englishHtml).toContain('<h1>Terms of Use</h1>');
   expect(englishHtml).toContain('<title>Terms of Use - PikDnevnik</title>');
-  await terms.getByRole('link', {name:'Политика конфиденциальности'}).click();
+  const relatedDocuments = terms.getByRole('navigation', {name:'Документы сервиса'});
+  await relatedDocuments.getByRole('link', {name:'Политика конфиденциальности'}).click();
   await expect(terms.getByRole('heading', {name:'Политика конфиденциальности',level:1})).toBeVisible();
-  await terms.getByRole('link', {name:'Согласие на обработку персональных данных'}).click();
+  await relatedDocuments.getByRole('link', {name:'Согласие на обработку персональных данных'}).click();
   await expect(terms.getByRole('heading', {name:'Согласие на обработку персональных данных',level:1})).toBeVisible();
   await expect(terms.locator('meta[name=robots]')).toHaveAttribute('content', 'noindex, follow');
   expect(await terms.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await terms.close();
   await expect(page.getByLabel('Email', {exact:true})).toHaveValue('documents@example.invalid');
   await expect(page.getByRole('checkbox', {name:'Принимаю условия сервиса «ПикДневник»'})).not.toBeChecked();
+});
+
+test('документы на узком экране читаются без горизонтальной прокрутки', async ({page}) => {
+  await page.setViewportSize({width:320, height:720});
+  for (const language of ['ru', 'en'] as const) {
+    for (const id of legalDocuments) {
+      await page.goto(legalPath(language, id));
+      await expect(page.getByRole('heading', {level:1, name:legalTitles[language][id]})).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    }
+  }
 });

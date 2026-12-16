@@ -8,9 +8,9 @@ from peakflow.errors import Rejected
 # При изменении любой языковой версии документа обновляется его общая редакция.
 # Генератор контракта передаёт этот набор в ту же веб-сборку, что и тексты RU/EN.
 DOCUMENT_VERSIONS: Final[Mapping[str, str]] = {
-    "terms_version": "2026-11-27-draft.4",
-    "privacy_version": "2026-11-27-draft.7",
-    "consent_version": "2026-11-27-draft.6",
+    "terms_version": "2026-12-16",
+    "privacy_version": "2026-12-16",
+    "consent_version": "2026-12-16",
 }
 
 

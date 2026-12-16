@@ -76,9 +76,9 @@
   },
   "rangeCalendarYears": 5,
   "registrationDocuments": {
-    "consent_version": "2026-11-27-draft.6",
-    "privacy_version": "2026-11-27-draft.7",
-    "terms_version": "2026-11-27-draft.4"
+    "consent_version": "2026-12-16",
+    "privacy_version": "2026-12-16",
+    "terms_version": "2026-12-16"
   },
   "reportComments": {
     "maxCodePoints": 100000

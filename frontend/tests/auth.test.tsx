@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi, test, expect } from "vitest";
 import { App } from "../src/app/App";
@@ -245,7 +245,10 @@ test("смена языка сохраняет открытый ввод", async
   );
   expect(screen.getByRole("checkbox", { name: "I accept PikDnevnik’s terms" })).toBeChecked();
   expect(screen.getByRole("checkbox", { name: "I agree to the processing of my personal data" })).not.toBeChecked();
-  expect(screen.getByRole("link", { name: "Privacy Policy" })).toHaveAttribute("href", "/en/legal/privacy/");
+  const footer = within(screen.getByRole("contentinfo"));
+  expect(footer.getByRole("link", { name: "Privacy Policy" })).toHaveAttribute("href", "/en/legal/privacy/");
+  expect(footer.getByText(`© ${new Date().getUTCFullYear()} PikDnevnik`)).toBeVisible();
+  expect(within(screen.getByRole("main")).getByRole("link", { name: "Privacy Policy" })).toHaveAttribute("target", "_blank");
   vi.unstubAllGlobals();
 });
 

@@ -281,7 +281,7 @@ test('документы по ссылкам открываются отдель
   const englishHtml = await english.text();
   expect(englishHtml).toContain('<h1>Terms of Use</h1>');
   expect(englishHtml).toContain('<title>Terms of Use - PikDnevnik</title>');
-  const relatedDocuments = terms.getByRole('navigation', {name:'Документы сервиса'});
+  const relatedDocuments = terms.getByRole('navigation', {name:'Документы'});
   await relatedDocuments.getByRole('link', {name:'Политика конфиденциальности'}).click();
   await expect(terms.getByRole('heading', {name:'Политика конфиденциальности',level:1})).toBeVisible();
   await relatedDocuments.getByRole('link', {name:'Согласие на обработку персональных данных'}).click();

@@ -6,7 +6,8 @@
 
 <p align="center">
   <strong>Бесплатный дневник пикфлоуметрии для телефона и компьютера</strong><br>
-  <a href="https://pfdnevnik.ru/">Открыть дневник</a> ·
+  Дневник работает онлайн и регулярно обновляется.<br>
+  <a href="https://pfdnevnik.ru/">Открыть ПикДневник</a> ·
   <a href="https://pfdnevnik.ru/ru/#example">Пример без регистрации</a> ·
   <a href="https://pfdnevnik.ru/en/">About PikDnevnik</a>
 </p>
@@ -29,6 +30,7 @@ PostgreSQL хранит измерения и состояние фоновых 
 
 [Возможности](#возможности-дневника) ·
 [Архитектура и стек](#архитектура-и-стек) ·
+[Как устроен CI](#как-устроен-ci) ·
 [Логика дневника](#логика-дневника) ·
 [Фоновые задачи](#фоновые-задачи) ·
 [Безопасность](#безопасность) ·
@@ -149,6 +151,27 @@ Nginx отдаёт страницы и направляет запросы `/api
 | Данные | PostgreSQL, SQLAlchemy, Psycopg, Alembic | Хранение, транзакции и схема базы |
 | Фоновые процессы | Celery, Redis, ReportLab | Очереди, вёрстка PDF и отправка писем |
 | Инфраструктура | Docker Compose, Nginx, systemd | Запуск компонентов, маршрутизация, контроль состояния и резервное копирование |
+
+### Как устроен CI
+
+[![Статус CI демо](https://github.com/Duzer61/peakflow-demo/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Duzer61/peakflow-demo/actions/workflows/ci.yml)
+
+Публичный workflow адаптирован для демоснимка. Он использует те же основные
+команды подготовки, проверок и сборки, что и CI приватного проекта.
+
+1. [`scripts/bootstrap`](scripts/bootstrap) устанавливает зависимости из
+   lock-файлов и готовит Chromium.
+2. [`scripts/check all`](scripts/check) проверяет контракт OpenAPI, запускает
+   серверные, клиентские и браузерные тесты на синтетических данных.
+3. [`scripts/build`](scripts/build) собирает контейнеры API и веб-клиента.
+   Скрипт [проверки маршрутов](scripts/check-web-routes) запускает собранный
+   веб-контейнер с [конфигурацией nginx для демо](frontend/nginx.demo.conf)
+   и проверяет HTTP-ответы.
+
+Рабочая выкладка выполняется из приватного проекта с отдельной конфигурацией и доступами.
+
+[Код workflow](.github/workflows/ci.yml) ·
+[Результаты прогонов](https://github.com/Duzer61/peakflow-demo/actions/workflows/ci.yml)
 
 ### Как связаны интерфейс и API
 

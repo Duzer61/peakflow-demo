@@ -78,8 +78,8 @@ function exampleSection(language: PublicLanguage) {
         <p class="about-chart-hint">${c.chart.scrollHint}</p>
         <div class="about-chart-viewport" tabindex="0" role="group" aria-labelledby="example-caption">
           <picture>
-            <source media="(max-width: 40rem)" srcset="/peakflow-example-${language}-phone.webp 2x" width="675" height="301">
-            <img src="/peakflow-example-${language}-desktop.webp" width="758" height="301" loading="lazy"
+            <source media="(max-width: 40rem)" srcset="/peakflow-example-${language}-phone.webp 2x" width="520" height="301">
+            <img src="/peakflow-example-${language}-desktop.webp" width="758" height="373" loading="lazy"
               alt="${c.chart.alt}" aria-describedby="example-readings">
           </picture>
         </div>

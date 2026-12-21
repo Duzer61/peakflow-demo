@@ -3,13 +3,14 @@
 from dataclasses import replace
 from datetime import date
 from io import BytesIO
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 from reportlab.pdfgen.canvas import Canvas
 
 from peakflow.calculations.models import Comparison, Period
 from peakflow.calculations.results import Coverage, Mean, Point, Sample, Share, ZoneCounts
+from peakflow.calculations.zones import ZoneBand
 from peakflow.contract.common import Language
 from peakflow.reports.chart import Chart
 from peakflow.reports.typography import Typography
@@ -43,6 +44,15 @@ def chart_canvas() -> Canvas:
     return Canvas(BytesIO())
 
 
+def sloped_segments(line: Mock) -> list[tuple[float, ...]]:
+    """Выделить линии между замерами с разными значениями среди линий сетки."""
+    return [
+        call.args
+        for call in line.call_args_list
+        if call.args[0] != call.args[2] and call.args[1] != call.args[3]
+    ]
+
+
 def test_daily_line_breaks_at_missing_mean() -> None:
     points = [
         replace(point, pm=point.am)
@@ -53,12 +63,28 @@ def test_daily_line_breaks_at_missing_mean() -> None:
     canvas = chart_canvas()
     with patch.object(canvas, "line", wraps=canvas.line) as line:
         Chart(points, "days", 700, 400).drawOn(canvas, 0, 0)
-    # Первые шесть линий — сетка. После пропуска соединяются только последние дни.
-    assert [call.args for call in line.call_args_list[6:]] == [(261.125, 185, 350.375, 160)]
+    # После пропуска соединяются только последние дни.
+    assert sloped_segments(line) == [(261.125, 35 + 600 / 700 * 216, 350.375, 35 + 500 / 700 * 216)]
+
+
+@pytest.mark.parametrize("minimum", [0, 100])
+def test_line_scale_rounds_ticks_up_and_keeps_the_red_boundary_at_its_value(minimum: int) -> None:
+    point = chart_point(1, 560)
+    band = ZoneBand(point.start, point.end, 300, 480, None)
+    canvas = chart_canvas()
+    with (
+        patch.object(canvas, "drawRightString", wraps=canvas.drawRightString) as labels,
+        patch.object(canvas, "rect", wraps=canvas.rect) as rect,
+    ):
+        Chart([point], "days", 616, 400, bands=(band,), minimum=minimum).drawOn(canvas, 0, 0)
+    assert [call.args[2] for call in labels.call_args_list] == [
+        str(value) for value in range(minimum, 701, 100)
+    ]
+    assert rect.call_args_list[0].args[3] == pytest.approx(216 * (300 - minimum) / (700 - minimum))
 
 
 @pytest.mark.parametrize(("language", "suffixes"), [("ru", ("У", "В")), ("en", ("AM", "PM"))])
-def test_period_line_uses_equal_slots_and_breaks_at_missing_reading(
+def test_period_line_uses_equal_slots_and_breaks_only_at_empty_day(
     language: Language, suffixes: tuple[str, str]
 ) -> None:
     points = [
@@ -67,38 +93,40 @@ def test_period_line_uses_equal_slots_and_breaks_at_missing_reading(
         chart_point(2, None, "am"),
         chart_point(2, 460, "pm"),
         chart_point(3, 500, "am"),
-        chart_point(3, 470, "pm"),
+        chart_point(3, None, "pm"),
+        chart_point(4, None, "am"),
+        chart_point(4, 440, "pm"),
+        chart_point(5, None, "am"),
+        chart_point(5, None, "pm"),
+        chart_point(6, 480, "am"),
+        chart_point(6, 470, "pm"),
     ]
     canvas = chart_canvas()
     with (
         patch.object(canvas, "line", wraps=canvas.line) as line,
         patch.object(canvas, "circle", wraps=canvas.circle) as circle,
         patch.object(canvas, "drawCentredString", wraps=canvas.drawCentredString) as text,
+        patch.object(canvas, "setDash", wraps=canvas.setDash) as dash,
     ):
         Chart(points, "periods", 700, 400, language=language).drawOn(canvas, 0, 0)
-    assert [call.args for call in line.call_args_list[6:]] == [
-        (67.75, 135, 127.25, 147.5),
-        (246.25, 150, 305.75, 160),
-        (305.75, 160, 365.25, 152.5),
+    markers = [call.args[:2] for call in circle.call_args_list]
+    assert [x for x, _ in markers] == pytest.approx(
+        [52.875, 82.625, 142.125, 171.875, 261.125, 350.375, 380.125]
+    )
+    assert sloped_segments(line) == [
+        (*markers[0], *markers[1]),
+        (*markers[1], *markers[2]),
+        (*markers[2], *markers[3]),
+        (*markers[3], *markers[4]),
+        (*markers[5], *markers[6]),
     ]
-    assert [call.args[0] for call in circle.call_args_list] == [
-        67.75,
-        127.25,
-        246.25,
-        305.75,
-        365.25,
-    ]
+    assert all(not call.args for call in dash.call_args_list)
     assert [call.args[2] for call in text.call_args_list] == [
-        f"{day:02d} {suffix}" for day in range(1, 4) for suffix in suffixes
+        f"{day:02d} {suffix}" for day in range(1, 7) for suffix in suffixes
     ]
-    assert [call.args[0] for call in text.call_args_list] == [
-        67.75,
-        127.25,
-        186.75,
-        246.25,
-        305.75,
-        365.25,
-    ]
+    label_x = [call.args[0] for call in text.call_args_list]
+    assert label_x == pytest.approx([52.875 + index * 29.75 for index in range(12)])
+    assert [call.args[0] for call in line.call_args_list if call.args[0] == call.args[2]] == label_x
 
 
 def test_daily_line_marker_uses_one_circle_and_preserves_halves() -> None:
@@ -138,13 +166,37 @@ def test_separate_period_lines_keep_old_gaps_labels_and_marker_shapes() -> None:
         patch.object(canvas, "drawCentredString", wraps=canvas.drawCentredString) as text,
     ):
         Chart(points, "periods", 700, 400, period_line_style="separate").drawOn(canvas, 0, 0)
-    assert [call.args for call in line.call_args_list[6:]] == [
-        (104, 147.5, 223, 150),
-        (223, 150, 342, 152.5),
+    assert sloped_segments(line) == [
+        (104, 35 + 450 / 700 * 216, 223, 35 + 460 / 700 * 216),
+        (223, 35 + 460 / 700 * 216, 342, 35 + 470 / 700 * 216),
     ]
     assert [call.args[2] for call in text.call_args_list] == ["01", "02", "03"]
     assert circle.call_count == 2
     assert rect.call_count == 3
+
+
+def test_period_bars_keep_width_and_position_when_other_reading_is_missing() -> None:
+    points = [
+        chart_point(1, 400, "am"),
+        chart_point(1, 450, "pm"),
+        chart_point(2, 420, "am"),
+        chart_point(2, None, "pm"),
+        chart_point(3, None, "am"),
+        chart_point(3, 470, "pm"),
+    ]
+    canvas = chart_canvas()
+    with (
+        patch.object(canvas, "rect", wraps=canvas.rect) as rect,
+        patch.object(canvas, "drawCentredString", wraps=canvas.drawCentredString) as text,
+    ):
+        Chart(points, "periods", 700, 400, "bars").drawOn(canvas, 0, 0)
+
+    outlines = [call.args for call in rect.call_args_list if call.kwargs["stroke"]]
+    assert len(outlines) == 4
+    assert [bar[2] for bar in outlines] == [11] * 4
+    first_day, second_day, third_day = [call.args[0] for call in text.call_args_list]
+    assert outlines[2][0] - second_day == pytest.approx(outlines[0][0] - first_day)
+    assert outlines[3][0] - third_day == pytest.approx(outlines[1][0] - first_day)
 
 
 @pytest.mark.parametrize("period", ["am", "pm"])

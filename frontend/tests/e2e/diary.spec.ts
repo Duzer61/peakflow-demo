@@ -42,7 +42,7 @@ async function showRange(page: Page, start: string, end: string) {
   await expect(page.locator(".diary")).toHaveAttribute("aria-busy", "false");
 }
 test("дневник: процент, ориентир и пояснения читаются в своём контексте", async ({ page, request }, testInfo) => {
-  await page.setViewportSize(testInfo.project.name === "mobile-chromium" ? { width: 390, height: 844 } : { width: 1280, height: 900 });
+  await page.setViewportSize(testInfo.project.name === "mobile-chromium" ? { width: 320, height: 844 } : { width: 1280, height: 900 });
   await register(page, request);
   const earlier = page.getByRole("button", { name: "← Раньше", exact: true });
   const later = page.getByRole("button", { name: "Позже →", exact: true });
@@ -84,6 +84,7 @@ test("дневник: процент, ориентир и пояснения ч�
   const zoneHelp = page.getByText(/Цвет не отражает симптомы/);
   await expect(zoneHelp).toHaveCount(1);
   await expect(page.locator(".chart-legend + p")).toHaveText(/Цвет не отражает симптомы/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
   await today.screenshot({ path: testInfo.outputPath("today-ru.png") });
   await history.screenshot({ path: testInfo.outputPath("history-ru.png") });
   await zoneHelp.scrollIntoViewIfNeeded();
@@ -331,7 +332,45 @@ test("ошибка первой загрузки сегодня допускае
   expect(failures).toBe(2);
 });
 
-test('график: 7/8/10/11/90/91, сохранённый ручной вид и переход из короткого месяца',async({page,request})=>{
+test('первый обзор выбирает неделю или две, обновление сохраняет ручной период',async({page,request})=>{
+  const firstToday=page.waitForResponse(response=>response.url().endsWith('/api/v1/diary/today')&&response.ok());
+  await register(page,request);
+  const {local:{today}}=await (await firstToday).json() as {local:{today:string}};
+  const dateAt=(offset:number)=>{
+    const date=new Date(`${today}T12:00:00Z`);
+    date.setUTCDate(date.getUTCDate()+offset);
+    return date.toISOString().slice(0,10);
+  };
+  const picker=page.locator('.period-segments');
+  const week=picker.getByRole('button',{name:'Неделя',exact:true});
+  const twoWeeks=picker.getByRole('button',{name:'Две недели',exact:true});
+  const month=picker.getByRole('button',{name:'Месяц',exact:true});
+  await expect(page.locator('.chart-section')).toBeVisible();
+  await expect(week).toHaveAttribute('aria-pressed','true');
+  await add(page,dateAt(-6));
+  await add(page,dateAt(-14));
+  await page.reload();
+  await expect(page.locator('.chart-section')).toBeVisible();
+  await expect(week).toHaveAttribute('aria-pressed','true');
+
+  await add(page,dateAt(-13));
+  await page.reload();
+  await expect(twoWeeks).toHaveAttribute('aria-pressed','true');
+  await expect(page.locator('.history-day')).toHaveCount(2);
+  await month.click();
+  await expect(month).toHaveAttribute('aria-pressed','true');
+  await page.getByRole('button',{name:'Обновить данные',exact:true}).click();
+  await expect(page.getByText('Данные обновлены',{exact:true})).toBeVisible();
+  await expect(month).toHaveAttribute('aria-pressed','true');
+  await page.route('**/api/v1/diary/overview',route=>route.fulfill({
+    status:503,contentType:'application/problem+json',body:JSON.stringify({code:'storage_unavailable'}),
+  }),{times:1});
+  await page.reload();
+  await page.getByRole('button',{name:'Повторить загрузку',exact:true}).click();
+  await expect(twoWeeks).toHaveAttribute('aria-pressed','true');
+});
+
+test('график: 7/8/14/15/90/91, сохранённый ручной вид и переход из короткого месяца',async({page,request})=>{
   await register(page,request);
   await add(page);
   const show=async(start:string,end:string)=>{
@@ -345,9 +384,9 @@ test('график: 7/8/10/11/90/91, сохранённый ручной вид 
   await expect(page.getByRole('group',{name:'Данные графика'})).toBeVisible();
   await show('2026-10-22','2026-10-29');
   await expect(page.locator('.chart-kind')).toHaveText('Утро и вечер');
-  await show('2026-10-20','2026-10-29');
+  await show('2026-10-16','2026-10-29');
   await expect(page.locator('.chart-kind')).toHaveText('Утро и вечер');
-  await show('2026-10-19','2026-10-29');
+  await show('2026-10-15','2026-10-29');
   await expect(page.locator('.chart-kind')).toHaveText('По дням');
   await expect(page.getByRole('button',{name:'По месяцам',exact:true})).toHaveCount(0);
   await show('2026-09-29','2026-10-29');
@@ -624,7 +663,7 @@ test('группы и прокрутка: исходные AM/PM, фокус, с
   const bars=page.locator('[data-sample-bar]');
   await expect(bars).toHaveCount(4);
   const widths=await bars.evaluateAll(nodes=>nodes.map(el=>Number(el.getAttribute('width'))));
-  expect(widths).toEqual([24,24,11,11]);
+  expect(widths).toEqual([11,11,11,11]);
   const am=page.getByRole('button',{name:/29 октября.*Утро.*480/});
   const pm=page.getByRole('button',{name:/29 октября.*Вечер.*520/});
   await am.click();
@@ -723,7 +762,7 @@ test('дневные составные столбики: цвета AM/PM сн�
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.getByRole('button',{name:'Дневник',exact:true}).click();
   await page.getByRole('button',{name:'Свой период',exact:true}).click();
-  await page.getByLabel('Начало периода',{exact:true}).fill('2026-10-21');
+  await page.getByLabel('Начало периода',{exact:true}).fill('2026-10-18');
   await page.getByLabel('Конец периода',{exact:true}).fill('2026-11-01');
   await page.getByRole('button',{name:'Показать',exact:true}).click();
   await page.getByRole('button',{name:'Столбчатая',exact:true}).click();

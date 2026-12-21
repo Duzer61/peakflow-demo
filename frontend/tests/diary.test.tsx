@@ -41,6 +41,15 @@ test("местная полночь учитывает DST, календарны
   expect(relative("2028-02-29", "year")).toEqual({ start: "2027-03-01", end: "2028-02-29" });
   expect(relative("2026-01-01", "seven")).toEqual({ start: "2025-12-26", end: "2026-01-01" });
 });
+test("две недели включают текущую дату и ещё 13 календарных дней", async () => {
+  const { adjacentPeriod, relative } = await import("../src/diary/calendar");
+  const today = "2026-01-07";
+  const current = relative(today, "fourteen");
+  expect(current).toEqual({ start: "2025-12-25", end: today });
+  const earlier = adjacentPeriod(current, -1, today);
+  expect(earlier).toEqual({ start: "2025-12-11", end: "2025-12-24" });
+  expect(adjacentPeriod(earlier!, 1, today)).toEqual(current);
+});
 test("редактирование отправляет только поля ввода, без ID и ревизии исходника", async () => {
   await i18n.changeLanguage("ru");
   const user = userEvent.setup();

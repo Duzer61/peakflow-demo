@@ -77,13 +77,13 @@ test("PDF: manual date matrix, monthly preference and exact drilldown", async()=
   const {fireEvent}=await import("@testing-library/react");
   fireEvent.change(screen.getByLabelText("Конец периода PDF"),{target:{value:"2026-10-31"}});
   await user.click(screen.getByRole("button",{name:"По месяцам"}));
-  for(const [end,detail] of [["2026-10-08","periods"],["2026-10-10","periods"],["2026-10-11","days"],["2026-10-30","days"],["2026-10-31","months"],["2026-10-07","periods"],["2026-10-31","months"]]) {
+  for(const [end,detail] of [["2026-10-08","periods"],["2026-10-10","periods"],["2026-10-14","periods"],["2026-10-15","days"],["2026-10-30","days"],["2026-10-31","months"],["2026-10-07","periods"],["2026-10-31","months"]]) {
     fireEvent.change(screen.getByLabelText("Конец периода PDF"),{target:{value:end}});
     await user.click(screen.getByRole("button",{name:"Сформировать PDF"}));
     expect(create.mock.calls.at(-1)![0]).toMatchObject({detail,appearance:"bars"});
   }
   await user.click(screen.getByRole("button",{name:"Авто"}));
-  for(const [end,detail] of [["2026-10-07","periods"],["2026-10-08","periods"],["2026-10-10","periods"],["2026-10-11","days"],["2026-12-29","days"],["2026-12-30","months"]]){
+  for(const [end,detail] of [["2026-10-07","periods"],["2026-10-08","periods"],["2026-10-10","periods"],["2026-10-14","periods"],["2026-10-15","days"],["2026-12-29","days"],["2026-12-30","months"]]){
     fireEvent.change(screen.getByLabelText("Конец периода PDF"),{target:{value:end}});
     await user.click(screen.getByRole("button",{name:"Сформировать PDF"}));
     expect(create.mock.calls.at(-1)![0]).toMatchObject({detail,appearance:"bars"});

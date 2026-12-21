@@ -22,6 +22,10 @@ PERIOD_AXIS_SUFFIXES: dict[Language, dict[Period, str]] = {
     "ru": {"am": "У", "pm": "В"},
     "en": {"am": "AM", "pm": "PM"},
 }
+COMPACT_PERIOD_AXIS_SUFFIXES: dict[Language, dict[Period, str]] = {
+    "ru": PERIOD_AXIS_SUFFIXES["ru"],
+    "en": {"am": "A", "pm": "P"},
+}
 REASONS = {
     "not_configured": ("Сравнение не настроено", "Comparison is not configured"),
     "parameters_missing": ("Не заданы необходимые параметры", "Required parameters are missing"),
@@ -54,6 +58,12 @@ def month_label(value: date, language: Language) -> str:
 def period_axis_label(value: date, period: Period, language: Language) -> str:
     """Подписать позицию замера числом месяца и сокращением времени суток."""
     return f"{value.day:02d} {PERIOD_AXIS_SUFFIXES[language][period]}"
+
+
+def compact_period_axis_label(value: date, language: Language) -> str:
+    """Подписать общую дату между сокращениями утра и вечера."""
+    suffixes = COMPACT_PERIOD_AXIS_SUFFIXES[language]
+    return f"{suffixes['am']} {value.day:02d} {suffixes['pm']}"
 
 
 def snapshot_time(value: datetime, timezone: str, language: Language) -> str:
@@ -143,17 +153,20 @@ def chart_legend(
     language: Language,
     *,
     period_line_style: PeriodLineStyle = DEFAULT_PERIOD_LINE_STYLE,
+    compact_period_labels: bool = False,
 ) -> str:
     """Объяснить только нарисованную группировку/маркеры данного графика."""
     en = language == "en"
     if detail == "periods" and appearance == "lines" and period_line_style == "alternating":
-        suffixes = PERIOD_AXIS_SUFFIXES[language]
+        suffixes = (
+            COMPACT_PERIOD_AXIS_SUFFIXES if compact_period_labels else PERIOD_AXIS_SUFFIXES
+        )[language]
         am, pm = suffixes["am"], suffixes["pm"]
         return (
-            f"{am} - morning, {pm} - evening. A missing measurement breaks the line. "
+            f"{am} - morning, {pm} - evening. The line breaks only on days with no measurements. "
             "Grey: no comparison."
             if en
-            else f"{am} - утро, {pm} - вечер. Пропущенный замер разрывает линию. "
+            else f"{am} - утро, {pm} - вечер. Линия прерывается только в дни без измерений. "
             "Серый: без сравнения."
         )
     if detail == "periods":

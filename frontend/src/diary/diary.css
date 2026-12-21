@@ -68,7 +68,7 @@
 .settings-current {max-height:220px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;}
 @media(max-width:760px) {
   .layout.diary-layout {padding:14px 16px 40px;}.diary-layout > .panel {padding:22px 18px;}
-  .today-slots {grid-template-columns:1fr;gap:12px;}.today-slots .measurement-row {padding:16px;}
+  .today-slots {grid-template-columns:minmax(0,1fr);gap:12px;}.today-slots .measurement-row {padding:16px;}
   .diary-statistics {grid-template-columns:1fr 1fr;gap:18px;}.diary-heading {align-items:start;}
   .diary-dialog {width:100%;height:100dvh;max-height:100dvh;max-width:100%;margin:0;border:0;border-radius:0;padding:22px 20px;}
   .diary-two {gap:12px;}.symptoms {grid-template-columns:1fr;}.range-form label {min-width:120px;}
@@ -91,7 +91,10 @@
 .period-navigation button {padding:7px 10px;font-size:13px;min-height:40px;}
 @media(max-width:380px) {
   .period-segments {width:100%;}
-  .period-segments button {flex:1;padding-inline:10px;}
+  .period-segments button {flex:1;padding-inline:4px;white-space:nowrap;}
+}
+@media(max-width:340px) {
+  .period-segments button {font-size:13px;}
 }
 .refresh-actions {display:inline-flex;align-items:center;gap:4px;}
 .period-section > .diary-heading {position:relative;}

@@ -2,8 +2,10 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from math import ceil, floor, log10
 
 from reportlab.lib import colors
+from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.platypus import Flowable
 
 from peakflow.calculations.models import PERIODS_PER_DAY, Detail, Period, Zone
@@ -12,8 +14,21 @@ from peakflow.calculations.zones import ZoneBand
 from peakflow.contract.common import Language
 from peakflow.contract.reports import ReportAppearance
 from peakflow.reports import chart_style as style
-from peakflow.reports.presentation import month_label, period_axis_label
+from peakflow.reports.presentation import compact_period_axis_label, month_label, period_axis_label
 from peakflow.reports.typography import BODY_FONT_NAME, BODY_TEXT_COLOR, MUTED_TEXT_COLOR
+
+
+def _scale_values(minimum: int, maximum: float) -> tuple[int, ...]:
+    """Выбрать круглый шаг и вместить заданный диапазон в целое число делений."""
+    span = max(style.SCALE_MIN_SPAN_PEF, maximum - minimum)
+    ideal_step = span / style.SCALE_INTERVALS
+    decade: int = 10 ** floor(log10(ideal_step))
+    step = min(
+        (decade * factor for factor in style.SCALE_STEP_FACTORS),
+        key=lambda candidate: abs(candidate - ideal_step),
+    )
+    intervals = ceil(span / step)
+    return tuple(minimum + index * step for index in range(intervals + 1))
 
 
 @dataclass(frozen=True)
@@ -40,6 +55,7 @@ class Chart(Flowable):
         bands: tuple[ZoneBand, ...] = (),
         language: Language = "ru",
         *,
+        minimum: int = 0,
         period_line_style: style.PeriodLineStyle = style.DEFAULT_PERIOD_LINE_STYLE,
     ) -> None:
         """
@@ -49,16 +65,58 @@ class Chart(Flowable):
         включая пустые слоты. Средние, доли и пороги уже рассчитаны сервером.
         """
         super().__init__()
-        self.points, self.detail, self.maximum = points, detail, maximum
+        self.points, self.detail = points, detail
+        self._scale_values = _scale_values(minimum if appearance == "lines" else 0, maximum)
+        self.minimum, self.maximum = self._scale_values[0], self._scale_values[-1]
         self.zone_strip_space = (
             style.ZONE_STRIP_SPACE_PT if detail == "months" and appearance == "lines" else 0
         )
-        self.width, self.height = width, style.CHART_HEIGHT_PT + self.zone_strip_space
+        self.width = width
+        self._plot_height = (
+            style.LINE_PLOT_HEIGHT_PT if appearance == "lines" else style.PLOT_HEIGHT_PT
+        )
+        self.height = (
+            self._plot_height
+            + style.PLOT_BOTTOM_PT
+            + style.PLOT_TOP_PADDING_PT
+            + self.zone_strip_space
+        )
         self.appearance, self.bands = appearance, bands
         self.language = language
         self._alternating_periods = (
             detail == "periods" and appearance == "lines" and period_line_style == "alternating"
         )
+        self._period_label_font_size = (
+            self._fit_period_label_font() if self._alternating_periods else None
+        )
+
+    @property
+    def compact_period_labels(self) -> bool:
+        """Сообщить легенде, что у календарной группы одна общая подпись."""
+        return self._alternating_periods and self._period_label_font_size is None
+
+    def _fit_period_label_font(self) -> float | None:
+        """Вместить полную подпись в слот с зазором либо перейти к общей дате."""
+        width = max(
+            (
+                stringWidth(
+                    period_axis_label(point.start, point.period, self.language),
+                    BODY_FONT_NAME,
+                    style.LABEL_FONT_SIZE_PT,
+                )
+                for point in self.points
+                if point.period is not None
+            ),
+            default=0,
+        )
+        if not width:
+            return style.LABEL_FONT_SIZE_PT
+        slot = self._geometry().step / PERIODS_PER_DAY
+        font_size = min(
+            style.LABEL_FONT_SIZE_PT,
+            style.LABEL_FONT_SIZE_PT * (slot - style.PERIOD_LABEL_GAP_PT) / width,
+        )
+        return font_size if font_size >= style.MIN_PERIOD_LABEL_FONT_SIZE_PT else None
 
     def patterned(self, x: float, y: float, width: float, height: float, zone: Zone | None) -> None:
         """Добавить штриховку к отсутствующему сравнению, отличая его от пропуска."""
@@ -80,8 +138,9 @@ class Chart(Flowable):
         """
         Нарисовать сегмент в canvas, предоставленном ReportLab через drawOn.
 
-        Пропуски разрывают текущую цепочку; месячные доли выводятся и при
-        недоступной средней. Линии рисуются под маркерами.
+        Чередующаяся линия прерывается в пустой день. Дневные и месячные
+        линии прерываются при недоступной средней. Месячные доли сохраняются,
+        а линии рисуются под маркерами.
         Сохранением/восстановлением внешнего состояния canvas управляет drawOn.
         """
         # Полоски занимают отдельную строку под подписями. Координаты
@@ -92,7 +151,9 @@ class Chart(Flowable):
             self._draw_background(geometry)
         self._draw_scale(geometry)
         if self.appearance == "lines":
+            self._draw_vertical_grid(geometry)
             self._draw_series(geometry)
+            self.canv.setLineWidth(style.MARKER_STROKE_PT)
         self._draw_points(geometry)
 
     def _geometry(self) -> _ChartGeometry:
@@ -103,20 +164,29 @@ class Chart(Flowable):
             len(self.points) // PERIODS_PER_DAY if self.detail == "periods" else len(self.points)
         )
         return _ChartGeometry(
-            left, style.PLOT_BOTTOM_PT, style.PLOT_HEIGHT_PT, width, width / max(1, groups)
+            left, style.PLOT_BOTTOM_PT, self._plot_height, width, width / max(1, groups)
         )
 
     def _draw_background(self, geometry: _ChartGeometry) -> None:
-        """Преобразовать готовые пороги зон в полупрозрачный фон каждого слота."""
+        """Преобразовать готовые пороги зон в светлый фон каждого слота."""
         canvas = self.canv
         unit = geometry.width / max(1, len(self.points))
         canvas.saveState()
-        canvas.setFillAlpha(style.ZONE_BACKGROUND_ALPHA)
         for index, point in enumerate(self.points):
             band = next((b for b in self.bands if b.start <= point.start <= b.end), None)
             if band and band.red_upper is not None and band.green_lower is not None:
-                red = min(geometry.height, band.red_upper / self.maximum * geometry.height)
-                green = min(geometry.height, band.green_lower / self.maximum * geometry.height)
+                red = (
+                    self._point_height(
+                        max(self.minimum, min(self.maximum, band.red_upper)), geometry
+                    )
+                    - geometry.bottom
+                )
+                green = (
+                    self._point_height(
+                        max(self.minimum, min(self.maximum, band.green_lower)), geometry
+                    )
+                    - geometry.bottom
+                )
                 self._draw_background_slot(
                     geometry.left + index * unit, geometry.bottom, unit, geometry.height, red, green
                 )
@@ -125,7 +195,7 @@ class Chart(Flowable):
     def _draw_background_slot(
         self, x: float, bottom: float, width: float, height: float, red: float, green: float
     ) -> None:
-        """Залить три готовых интервала одного слота с одинаковой прозрачностью."""
+        """Залить три готовых интервала одного слота цветами фона."""
         canvas = self.canv
         intervals: tuple[tuple[float, float, Zone], ...] = (
             (0, red, "red"),
@@ -133,10 +203,7 @@ class Chart(Flowable):
             (green, height, "green"),
         )
         for low, high, zone in intervals:
-            canvas.setFillColor(colors.HexColor(style.ZONE_COLORS[zone]))
-            # setFillColor восстанавливает alpha из Color. Применять
-            # прозрачность после цвета, иначе фон скрывает маркеры.
-            canvas.setFillAlpha(style.ZONE_BACKGROUND_ALPHA)
+            canvas.setFillColor(colors.HexColor(style.ZONE_BACKGROUND_COLORS[zone]))
             canvas.rect(x, bottom + low, width, max(0, high - low), stroke=0, fill=1)
 
     def _draw_scale(self, geometry: _ChartGeometry) -> None:
@@ -144,9 +211,8 @@ class Chart(Flowable):
         canvas = self.canv
         canvas.setFont(BODY_FONT_NAME, style.LABEL_FONT_SIZE_PT)
         canvas.setFillColor(colors.HexColor(MUTED_TEXT_COLOR))
-        for index in range(style.SCALE_INTERVALS + 1):
-            value = self.maximum * index / style.SCALE_INTERVALS
-            y = geometry.bottom + geometry.height * index / style.SCALE_INTERVALS
+        for value in self._scale_values:
+            y = self._point_height(value, geometry)
             canvas.setStrokeColor(colors.HexColor(style.GRID_COLOR))
             canvas.setLineWidth(style.GRID_STROKE_PT)
             canvas.line(geometry.left, y, self.width, y)
@@ -156,8 +222,18 @@ class Chart(Flowable):
                 str(round(value)),
             )
 
+    def _draw_vertical_grid(self, geometry: _ChartGeometry) -> None:
+        """Провести лёгкие направляющие в центрах календарных слотов."""
+        canvas = self.canv
+        canvas.setStrokeColor(colors.HexColor(style.VERTICAL_GRID_COLOR))
+        canvas.setLineWidth(style.GRID_STROKE_PT)
+        for index, point in enumerate(self.points):
+            if self._alternating_periods or point.period != "pm":
+                centre, _ = self._point_position(index, point, geometry)
+                canvas.line(centre, geometry.bottom, centre, geometry.bottom + geometry.height)
+
     def _draw_series(self, geometry: _ChartGeometry) -> None:
-        """Соединить соседние значения, обрывая нужную цепочку на пропуске."""
+        """Соединить фактические точки через пустой слот неполного дня в общей линии."""
         canvas = self.canv
         canvas.setStrokeColor(colors.HexColor(style.SERIES_COLOR))
         canvas.setLineWidth(style.SERIES_STROKE_PT)
@@ -165,6 +241,15 @@ class Chart(Flowable):
         for index, point in enumerate(self.points):
             key = None if self._alternating_periods else point.period
             if point.mean.value is None:
+                if self._alternating_periods:
+                    # Соседний слот относится к тому же дню. Если он заполнен,
+                    # линия проходит через пропуск, сохраняя координаты замеров.
+                    partner = index + 1 if point.period == "am" else index - 1
+                    if (
+                        0 <= partner < len(self.points)
+                        and self.points[partner].mean.value is not None
+                    ):
+                        continue
                 previous[key] = None
                 continue
             _, x = self._point_position(index, point, geometry)
@@ -178,10 +263,15 @@ class Chart(Flowable):
 
     def _point_height(self, value: float, geometry: _ChartGeometry) -> float:
         """Перевести готовое значение ПСВ в координату на общей шкале."""
-        return geometry.bottom + value / self.maximum * geometry.height
+        return (
+            geometry.bottom
+            + (value - self.minimum) / (self.maximum - self.minimum) * geometry.height
+        )
 
     def _draw_points(self, geometry: _ChartGeometry) -> None:
         """Подписать календарь и нанести маркеры, столбцы и месячные доли."""
+        if self._period_label_font_size is not None:
+            self.canv.setFont(BODY_FONT_NAME, self._period_label_font_size)
         coverage_y = (
             style.SPLIT_DATE_COVERAGE_BASELINE_PT
             if self._split_calendar_label
@@ -189,7 +279,7 @@ class Chart(Flowable):
         )
         for index, point in enumerate(self.points):
             centre, x = self._point_position(index, point, geometry)
-            self._draw_calendar_label(point, centre)
+            self._draw_calendar_label(point, centre, geometry.step)
             self._draw_zone_strip(point, centre, geometry.step)
             if point.mean.value is None:
                 if self.detail == "months":
@@ -204,7 +294,7 @@ class Chart(Flowable):
     def _point_position(
         self, index: int, point: Point, geometry: _ChartGeometry
     ) -> tuple[float, float]:
-        """Вернуть центры подписи и данных с учётом группировки AM/PM."""
+        """Вернуть центры подписи и слота AM/PM независимо от наличия второго замера."""
         if self._alternating_periods:
             slot = geometry.step / PERIODS_PER_DAY
             centre = geometry.left + (index + 0.5) * slot
@@ -216,11 +306,7 @@ class Chart(Flowable):
         if not grouped:
             return centre, centre
         offset = min(style.PERIOD_MAX_OFFSET_PT, geometry.step * style.PERIOD_OFFSET_GROUP_FRACTION)
-        partner = index + 1 if point.period == "am" else index - 1
-        paired = 0 <= partner < len(self.points) and self.points[partner].mean.value is not None
-        # Один столбец занимает центр дня, а линии сохраняют две отдельные позиции.
-        shifted = self.appearance == "lines" or paired
-        x = centre + ((-offset if point.period == "am" else offset) if shifted else 0)
+        x = centre - offset if point.period == "am" else centre + offset
         return centre, x
 
     @property
@@ -228,12 +314,21 @@ class Chart(Flowable):
         """Использовать две строки для английской даты над полоской месячных долей."""
         return self.zone_strip_space > 0 and self.language == "en"
 
-    def _draw_calendar_label(self, point: Point, centre: float) -> None:
+    def _draw_calendar_label(self, point: Point, centre: float, step: float) -> None:
         """Подписать слот либо группу; английский месяц и год разделить по строкам."""
         canvas = self.canv
         canvas.setFillColor(colors.HexColor(MUTED_TEXT_COLOR))
         baseline = style.CALENDAR_BASELINE_PT
         if self._alternating_periods and point.period is not None:
+            if self.compact_period_labels:
+                if point.period == "am":
+                    group_centre = centre + step / (2 * PERIODS_PER_DAY)
+                    canvas.drawCentredString(
+                        group_centre,
+                        baseline,
+                        compact_period_axis_label(point.start, self.language),
+                    )
+                return
             canvas.drawCentredString(
                 centre, baseline, period_axis_label(point.start, point.period, self.language)
             )
@@ -274,7 +369,7 @@ class Chart(Flowable):
         width = self._bar_width(point, geometry.step)
         self._draw_bar_fill(point, x, y, geometry.bottom, width)
         canvas = self.canv
-        canvas.setStrokeColor(colors.HexColor(style.SERIES_COLOR))
+        canvas.setStrokeColor(colors.HexColor(style.BAR_OUTLINE_COLOR))
         canvas.setLineWidth(style.BAR_OUTLINE_STROKE_PT)
         canvas.setDash(*style.PM_BAR_DASH_PT) if point.period == "pm" else canvas.setDash()
         canvas.rect(x - width / 2, geometry.bottom, width, y - geometry.bottom, stroke=1, fill=0)
@@ -321,7 +416,7 @@ class Chart(Flowable):
         """Показать месячную среднюю, дневной круг либо исходный замер."""
         canvas = self.canv
         if self.detail == "months":
-            canvas.setFillColor(colors.HexColor(style.SERIES_COLOR))
+            canvas.setFillColor(colors.HexColor(style.MONTH_MARKER_COLOR))
             canvas.circle(x, y, style.MONTH_MARKER_RADIUS_PT, stroke=1, fill=1)
             self._draw_month_values(point, x, y, coverage_y)
         elif self.detail == "days":

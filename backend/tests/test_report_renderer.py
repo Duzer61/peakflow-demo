@@ -78,9 +78,11 @@ def test_report_contains_full_literal_source_and_comments(
     assert ("01.10.2026" if language == "ru" else "01 Oct 2026") in text
 
 
-@pytest.mark.parametrize("line_style", ["alternating", "separate"])
+@pytest.mark.parametrize(
+    ("line_style", "end_day"), [("alternating", 20), ("alternating", 22), ("separate", 22)]
+)
 def test_period_report_keeps_labels_and_legend_in_the_selected_style(
-    tmp_path: Path, line_style: str
+    tmp_path: Path, line_style: str, end_day: int
 ) -> None:
     from dataclasses import replace
     from datetime import date
@@ -93,7 +95,7 @@ def test_period_report_keeps_labels_and_legend_in_the_selected_style(
 
     base = sample_model("en", include_comments=False)
     assert base.settings is not None
-    start, end = date(2026, 10, 7), date(2026, 10, 22)
+    start, end = date(2026, 10, 7), date(2026, 10, end_day)
     interval = base.parameters.range.model_copy(update={"start": start, "end": end})
     measurement = base.calculated.entries[0].measurement
     readings = [replace(measurement, date=start), replace(measurement, date=end, id=UUID(int=2))]
@@ -110,7 +112,12 @@ def test_period_report_keeps_labels_and_legend_in_the_selected_style(
     with patch.object(chart_style, "DEFAULT_PERIOD_LINE_STYLE", line_style):
         render(model, output)
     body = subprocess.check_output(["pdftotext", "-layout", str(output), "-"], text=True)
-    if line_style == "alternating":
+    if line_style == "alternating" and end_day == 20:
+        chart_pages = [page for page in body.split("\f") if "A - morning" in page]
+        assert len(chart_pages) == 1
+        assert "A 07 P" in chart_pages[0] and "A 20 P" in chart_pages[0]
+        assert "The line breaks only on days with no measurements." in chart_pages[0]
+    elif line_style == "alternating":
         chart_pages = [page for page in body.split("\f") if "AM - morning" in page]
         assert len(chart_pages) == 2
         assert "07 AM" in chart_pages[0] and "14 PM" in chart_pages[0]
@@ -118,6 +125,100 @@ def test_period_report_keeps_labels_and_legend_in_the_selected_style(
     else:
         assert body.count("Morning: circle and solid line.") == 1
         assert "07 AM" not in body and "22 PM" not in body
+
+
+@pytest.mark.parametrize(
+    ("appearance", "reading", "personal_best", "lower_tick"),
+    [
+        ("lines", 560, 600, "100"),
+        ("lines", 270, 600, "0"),
+        ("lines", 560, None, "0"),
+        ("bars", 560, 600, "0"),
+    ],
+)
+def test_pdf_lifts_baseline_only_for_lines_with_an_empty_red_zone(
+    appearance: str, reading: int, personal_best: int | None, lower_tick: str
+) -> None:
+    from dataclasses import replace
+    from io import BytesIO
+
+    from reportlab.pdfgen.canvas import Canvas
+
+    from peakflow.calculations.models import History, Settings
+    from peakflow.calculations.summaries import calculate
+    from peakflow.calculations.zones import zone_bands
+    from peakflow.reports.chart import Chart
+    from peakflow.reports.model import prepare
+    from peakflow.reports.renderer import ReportLayout
+
+    base = sample_model()
+    day = base.parameters.range.start
+    settings = Settings(personal=History(personal_best), mode=History("personal"))
+    source = replace(base.calculated.entries[0].measurement, pef=reading)
+    result = calculate([source], settings, day, day, day, "days")
+    model = prepare(
+        base.parameters.model_copy(update={"appearance": appearance}),
+        base.prepared_at,
+        base.context,
+        settings,
+        result,
+        zone_bands(day, day, day, settings),
+    )
+    chart = next(item for item in ReportLayout(model).charts() if isinstance(item, Chart))
+    canvas = Canvas(BytesIO())
+    with patch.object(canvas, "drawRightString", wraps=canvas.drawRightString) as labels:
+        chart.drawOn(canvas, 0, 0)
+    assert labels.call_args_list[0].args[2] == lower_tick
+
+
+@pytest.mark.parametrize("language", ["ru", "en"])
+def test_bar_report_uses_one_rounded_scale_across_segments(tmp_path: Path, language: str) -> None:
+    from dataclasses import replace
+    from datetime import timedelta
+    from uuid import UUID
+
+    from peakflow.calculations.summaries import calculate
+    from peakflow.calculations.zones import zone_bands
+    from peakflow.reports.model import prepare
+
+    base = sample_model(language, include_comments=False)
+    assert base.settings is not None
+    start = base.parameters.range.start
+    end = start + timedelta(days=39)
+    interval = base.parameters.range.model_copy(update={"end": end})
+    measurement = base.calculated.entries[0].measurement
+    readings = [
+        replace(measurement, date=start, pef=560),
+        replace(measurement, date=end, pef=310, id=UUID(int=2)),
+    ]
+    calculated = calculate(readings, base.settings, start, end, end, "days")
+    model = prepare(
+        base.parameters.model_copy(
+            update={"range": interval, "detail": "days", "appearance": "bars"}
+        ),
+        base.prepared_at,
+        base.context.model_copy(update={"range": interval, "measurements_revision": len(readings)}),
+        base.settings,
+        calculated,
+        zone_bands(start, end, end, base.settings),
+    )
+    output = tmp_path / f"bars-{language}.pdf"
+    render(model, output)
+    body = subprocess.check_output(["pdftotext", "-layout", str(output), "-"], text=True)
+    legend = "Высота столбца" if language == "ru" else "The bar height"
+    pages = [page for page in body.split("\f") if legend in page]
+    assert len(pages) == 2
+    for page in pages:
+        assert [line.strip() for line in page.splitlines() if line.strip().isdecimal()] == [
+            "700",
+            "600",
+            "500",
+            "400",
+            "300",
+            "200",
+            "100",
+            "0",
+        ]
 
 
 def test_story_prepares_content_only_when_consumed() -> None:

@@ -1,13 +1,13 @@
 import { expect, test } from 'vitest';
 import { requestedDetail, resolvedDetail, readPreference, savePreference, chartWindow } from '../src/diary/chart-model';
 
-test('матрица 1/7/8/10/11/30/31/90/91: обычные дни и временные месяцы', async () => {
+test('матрица 1/7/8/10/11/14/15/30/31/90/91: обычные дни и временные месяцы', async () => {
   const {shift}=await import('../src/diary/calendar');
-  for(const length of [1,7,8,10,11,30,31,90,91,1826]) {
+  for(const length of [1,7,8,10,11,14,15,30,31,90,91,1826]) {
     const end=shift('2020-01-01',length-1);
-    expect(resolvedDetail('2020-01-01',end,'auto')).toBe(length<=10?'periods':length>=91?'months':'days');
-    expect(requestedDetail('2020-01-01',end,'days')).toBe(length<=10?'periods':'days');
-    expect(requestedDetail('2020-01-01',end,'months')).toBe(length<=10?'periods':length<=30?'days':'months');
+    expect(resolvedDetail('2020-01-01',end,'auto')).toBe(length<=14?'periods':length>=91?'months':'days');
+    expect(requestedDetail('2020-01-01',end,'days')).toBe(length<=14?'periods':'days');
+    expect(requestedDetail('2020-01-01',end,'months')).toBe(length<=14?'periods':length<=30?'days':'months');
   }
 });
 test('старое periods становится предпочтением days, неизвестное — auto',()=>{
@@ -102,7 +102,7 @@ test('пустой и недостаточный месяцы без столб�
   expect(selected).toHaveBeenCalledWith(expect.objectContaining({start:'2026-02-15',end:'2026-02-28'}),1);
 });
 
-test('одна линия чередует утро и вечер через равные интервалы и прерывается на пустом слоте',async()=>{
+test('одна линия соединяет замеры через пропущенный вечер, сохраняя интервалы',async()=>{
   await i18n.changeLanguage('ru');
   const evening=(date:string,pef:number)=>({...point(date,pef,'pm'),am:null,pm:{pef,comparison}});
   const values=[point('2026-10-01',400,'am'),evening('2026-10-01',410),
@@ -112,7 +112,7 @@ test('одна линия чередует утро и вечер через р�
   const {container}=render(<Chart overview={overview('periods',values)} selected={selected} onPosition={()=>{}}/>);
   const series=Array.from(container.querySelectorAll('[data-series]'));
   expect(series).toHaveLength(1);
-  expect(series[0]?.getAttribute('d')?.match(/[ML]/g)).toEqual(['M','L','L','M','L']);
+  expect(series[0]?.getAttribute('d')?.match(/[ML]/g)).toEqual(['M','L','L','L','L']);
   const marks=screen.getAllByRole('button',{name:/Утро|Вечер/i});
   const positions=marks.map(mark=>Number(mark.querySelector('circle')?.getAttribute('cx')??NaN));
   const slot=positions[1]!-positions[0]!;
@@ -122,20 +122,93 @@ test('одна линия чередует утро и вечер через р�
   expect(positions[4]!-positions[3]!).toBeCloseTo(slot);
   expect([...container.querySelectorAll('.chart-date')].map(date=>date.textContent))
     .toEqual(['01 У','01 В','02 У','02 В','03 У','03 В']);
+  const guides=[...container.querySelectorAll('.chart-grid-vertical')];
+  expect(guides.map(line=>line.getAttribute('x1'))).toEqual(
+    [...container.querySelectorAll('.chart-date')].map(date=>date.getAttribute('x'))
+  );
+  expect(Number(guides[0]!.getAttribute('y2'))-Number(guides[0]!.getAttribute('y1'))).toBe(288);
   await userEvent.click(marks[4]!);
   expect(selected).toHaveBeenCalledWith(values[5],5);
 });
 
+test('линия соединяет неполные дни и прерывается только на полностью пустом дне',()=>{
+  const values=[
+    point('2026-10-01',400,'am'),point('2026-10-01',null,'pm'),
+    point('2026-10-02',null,'am'),point('2026-10-02',450,'pm'),
+    point('2026-10-03',null,'am'),point('2026-10-03',null,'pm'),
+    point('2026-10-04',410,'am'),point('2026-10-04',440,'pm'),
+  ];
+  const {container}=render(<Chart overview={overview('periods',values)} selected={()=>{}} onPosition={()=>{}}/>);
+  const series=container.querySelector('[data-series=periods]')!;
+  expect(series.getAttribute('d')?.match(/[ML]/g)).toEqual(['M','L','M','L']);
+  expect(series).not.toHaveAttribute('stroke-dasharray');
+  expect(container.querySelectorAll('.chart-marker')).toHaveLength(4);
+});
+
 test('при прокрутке видны только целые подписи даты и периода',async()=>{
-  const {shift}=await import('../src/diary/calendar');
   await i18n.changeLanguage('en');
   const client=vi.spyOn(HTMLElement.prototype,'clientWidth','get').mockReturnValue(297);
   try {
-    const values=Array.from({length:14},(_,i)=>point(shift('2026-12-07',Math.floor(i/2)),400,i%2?'pm':'am'));
-    render(<Chart overview={overview('periods',values)} selected={()=>{}} onPosition={()=>{}}/>);
-    expect(screen.queryByText('10 PM')).not.toBeInTheDocument();
-    expect(screen.getByText('11 AM')).toBeVisible();
-    expect(screen.getByText('13 PM')).toBeVisible();
+    const {container}=render(<Chart overview={overview('periods',twoWeeks())} selected={()=>{}} onPosition={()=>{}}/>);
+    expect(screen.getByRole('button',{name:'Scroll left'})).toBeEnabled();
+    const dates=[...container.querySelectorAll('.chart-date')].map(label=>label.textContent);
+    expect(dates).not.toContain('08 PM');
+    expect(dates).toContain('10 AM');
+    expect(dates).toContain('14 PM');
+    expect(container.querySelector('.chart-hit')).toHaveAttribute('width','26');
+  } finally {client.mockRestore();}
+});
+
+function twoWeeks() {
+  return Array.from({length:28},(_,index)=>{
+    const day=String(Math.floor(index/2)+1).padStart(2,'0');
+    return point(`2026-12-${day}`,400,index%2?'pm':'am');
+  });
+}
+
+test.each([
+  ['ru', 912, '01 У', '14 В', false],
+  ['en', 912, '01 AM', '14 PM', false],
+  ['ru', 560, '01 У', '14 В', true],
+] as const)('две недели с полными подписями замеров (%s, %i px)',async(language,width,first,last,scaled)=>{
+  await i18n.changeLanguage(language);
+  const client=vi.spyOn(HTMLElement.prototype,'clientWidth','get').mockReturnValue(width);
+  try {
+    const {container}=render(<Chart overview={overview('periods',twoWeeks())} selected={()=>{}} onPosition={()=>{}}/>);
+    const dates=[...container.querySelectorAll('.chart-date')];
+    expect(dates).toHaveLength(28);
+    expect(dates[0]?.textContent).toBe(first);
+    expect(dates.at(-1)?.textContent).toBe(last);
+    const scale=Number.parseFloat(dates[0]!.querySelector('tspan')!.getAttribute('font-size')!);
+    if(scaled){
+      expect(scale).toBeLessThan(1);
+      expect(scale).toBeGreaterThanOrEqual(0.8);
+    }else{
+      expect(scale).toBe(1);
+    }
+  } finally {client.mockRestore();}
+});
+
+test('две недели целиком помещаются на десктопе с отдельными доступными замерами',async()=>{
+  await i18n.changeLanguage('en');
+  const client=vi.spyOn(HTMLElement.prototype,'clientWidth','get').mockReturnValue(560);
+  try {
+    const {container}=render(<Chart overview={overview('periods',twoWeeks())} selected={()=>{}} onPosition={()=>{}}/>);
+    expect(screen.queryByRole('button',{name:'Scroll left'})).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button',{name:/Morning|Evening/})).toHaveLength(28);
+    const dates=[...container.querySelectorAll('.chart-date')];
+    const guides=[...container.querySelectorAll('.chart-grid-vertical')];
+    expect(dates.map(label=>label.textContent))
+      .toEqual(Array.from({length:14},(_,index)=>`A ${String(index+1).padStart(2,'0')} P`));
+    expect(guides).toHaveLength(28);
+    expect(new Set(dates.map(label=>label.getAttribute('y'))).size).toBe(1);
+    for(const [index,date] of dates.entries()){
+      const morning=guides[index*2]!;
+      const evening=guides[index*2+1]!;
+      expect(Number(date.getAttribute('x'))).toBeCloseTo(
+        (Number(morning.getAttribute('x1'))+Number(evening.getAttribute('x1')))/2
+      );
+    }
   } finally {client.mockRestore();}
 });
 
@@ -254,10 +327,10 @@ test.each(['days','periods'] as const)('стрелки %s перемещают �
     const values=detail==='periods'?Array.from({length:20},(_,i)=>point('2026-10-01',400,i%2?'pm':'am')):Array.from({length:90},()=>point('2026-10-01',400));
     const {container}=render(<Chart overview={overview(detail,values)} selected={()=>{}} onPosition={()=>{}}/>);
     const viewport=container.querySelector<HTMLDivElement>('.chart-viewport')!;
-    const start=detail==='days'?900:300;
+    const start=detail==='days'?900:25;
     viewport.scrollLeft=start;fireEvent.scroll(viewport);
     await userEvent.click(screen.getByRole('button',{name:'Scroll right'}));
-    expect(viewport.scrollLeft-start).toBe(detail==='days'?270:176);
+    expect(viewport.scrollLeft-start).toBe(detail==='days'?270:208);
     await userEvent.click(screen.getByRole('button',{name:'Scroll left'}));
     expect(viewport.scrollLeft).toBe(start);
     viewport.scrollLeft=10;fireEvent.scroll(viewport);
@@ -266,7 +339,7 @@ test.each(['days','periods'] as const)('стрелки %s перемещают �
     expect(screen.getByRole('button',{name:'Scroll left'})).toBeDisabled();
   } finally {client.mockRestore();total.mockRestore();}
 });
-test('AM/PM образуют дни: пара теснее дней, одиночные широкие, пустой крайний день убран',async()=>{
+test('AM/PM сохраняют ширину и позицию в дне при отсутствии второго замера',async()=>{
   await i18n.changeLanguage('en');
   const pm=(date:string,value:number|null)=>({...point(date,value,'pm'),am:null,pm:value===null?null:{pef:value,comparison}});
   const {container}=render(<Chart overview={overview('periods',[
@@ -275,12 +348,13 @@ test('AM/PM образуют дни: пара теснее дней, одино�
   ])} appearance="bars" selected={()=>{}} onPosition={()=>{}}/>);
   const marks=[...container.querySelectorAll('[data-sample-bar]')];
   expect(marks).toHaveLength(4);
-  const widths=marks.map(el=>Number(el.getAttribute('width')));
-  expect(widths[0]).toBe(widths[1]);
-  expect(widths[2]).toBeGreaterThan(widths[0]! * 2);
-  expect(widths[3]).toBe(widths[2]);
+  expect(marks.map(el=>el.getAttribute('width'))).toEqual(['11','11','11','11']);
   expect(marks[3]).toHaveAttribute('stroke-dasharray','3 2');
-  expect([...container.querySelectorAll('.chart-date')].map(el=>el.textContent)).toEqual(['01','02','03']);
+  const dates=[...container.querySelectorAll('.chart-date')];
+  expect(dates.map(el=>el.textContent)).toEqual(['01','02','03']);
+  const startOffset=(mark:Element,date:Element)=>Number(mark.getAttribute('x'))-Number(date.getAttribute('x'));
+  expect(startOffset(marks[2]!,dates[1]!)).toBeCloseTo(startOffset(marks[0]!,dates[0]!));
+  expect(startOffset(marks[3]!,dates[2]!)).toBeCloseTo(startOffset(marks[1]!,dates[0]!));
 });
 
 test('недоступный storage сохраняет рабочие дефолты и не мешает выбору',async()=>{
@@ -393,7 +467,6 @@ test('крайние AM/PM сохраняют целые дни, внутрен�
   expect([...container.querySelectorAll('.chart-date')].map(el=>el.textContent)).toEqual(['02','03','04','05','06']);
   const bars=container.querySelectorAll('[data-sample-bar]');
   expect(bars).toHaveLength(2);
-  expect(bars[0]).toHaveAttribute('width','24');
   await userEvent.click(container.querySelectorAll('.chart-point[role=button]')[0]!);
   expect(selected).toHaveBeenCalledWith(values[3],3);
 });

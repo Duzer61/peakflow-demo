@@ -13,8 +13,9 @@ import { ReportPanel } from "./ReportPanel";
 import { Chart, MonthlySummary } from "./Chart";
 import { ComparisonSummary } from "./ComparisonSummary";
 import { requestedDetail, activePreference, rangeDays, minimumMonthDays, readPreference, savePreference, readAppearance, saveAppearance, type Preference, type Point } from "./chart-model";
-import { relative, midnightDelay, adjacentPeriod, rangeEndLimit } from "./calendar";
+import { PERIOD_PRESETS, relative, midnightDelay, adjacentPeriod, rangeEndLimit, type RelativePeriodPreset } from "./calendar";
 type S = components["schemas"];
+type PeriodPreset = RelativePeriodPreset | "custom";
 type Entry = S["HistoryEntry"];
 type Form = {
   initial: MeasurementInput;
@@ -58,8 +59,8 @@ export function Diary({ api, identity, profileName, disabled, active, execute, e
   const chartPosition = useRef(0);
   const detailPanel = useRef<HTMLElement>(null);
   const [chartRestore, setChartRestore] = useState<{left?: number; focus?: number; summary?: boolean}>({});
-  const [parent, setParent] = useState<{range: S["OverviewRequest"]; dates: {start:string;end:string}; preset:string; depth:number; scroll:number; chart:number; index:number; summary:boolean} | null>(null);
-  const [preset, setPreset] = useState("seven");
+  const [parent, setParent] = useState<{range: S["OverviewRequest"]; dates: {start:string;end:string}; preset:PeriodPreset; depth:number; scroll:number; chart:number; index:number; summary:boolean} | null>(null);
+  const [preset, setPreset] = useState<PeriodPreset>("seven");
   const [dates, setDates] = useState({ start: "", end: "" });
   const [rangeTooLong, setRangeTooLong] = useState(false);
   const [pages, setPages] = useState<S["HistoryPage"][]>([]);
@@ -83,6 +84,25 @@ export function Diary({ api, identity, profileName, disabled, active, execute, e
   const overviewKey = ["diary-overview", identity, range];
   const today = useQuery({ queryKey: todayKey, queryFn: () => api.today(zone), enabled: active, retry: false,
     refetchOnWindowFocus: false, refetchOnReconnect: false, staleTime: Infinity });
+  const todayDate = today.data?.local.today;
+  const initialPeriod = useQuery({
+    queryKey: ["diary-initial-period", identity, zone, todayDate, preference],
+    enabled: active && !!todayDate && !range,
+    retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false, staleTime: Infinity, gcTime: 0,
+    queryFn: async () => {
+      const target = (next: "seven" | "fourteen"): S["OverviewRequest"] => {
+        const dates = relative(todayDate!, next);
+        return { ...dates, timezone: zone, detail: requestedDetail(dates.start, dates.end, preference) };
+      };
+      const week = target("seven");
+      const fortnight = target("fourteen");
+      const snapshot = await api.overview(fortnight);
+      // Точки снимка покрывают весь запрошенный период независимо от глубины истории.
+      if (snapshot.points.some(point => point.start < week.start && point.count > 0))
+        return { preset: "fourteen" as const, range: fortnight, snapshot };
+      return { preset: "seven" as const, range: week, snapshot: await api.overview(week) };
+    },
+  });
   const overview = useQuery({ queryKey: overviewKey, queryFn: () => api.overview(range!), enabled: !!range && active,
     retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false, staleTime: Infinity });
   const pointDetails = useQuery({queryKey:["diary-point",identity,range,detailPoint?.point.start,overview.data?.context],
@@ -102,16 +122,18 @@ export function Diary({ api, identity, profileName, disabled, active, execute, e
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active]);
   useEffect(() => {
-    if (today.data && !range) {
-      const values = relative(today.data.local.today, "seven");
-      setDates(values);
-      setRange({ ...values, timezone: zone, detail: requestedDetail(values.start,values.end,preference) });
+    if (!range && initialPeriod.data) {
+      const { range: initialRange, preset, snapshot } = initialPeriod.data;
+      query.setQueryData(["diary-overview", identity, initialRange], snapshot);
+      setDates({ start: initialRange.start, end: initialRange.end });
+      setPreset(preset);
+      setRange(initialRange);
     }
-  }, [today.data, range, zone]);
+  }, [initialPeriod.data, range, identity, query]);
   useEffect(() => {
-    if ([today.error, overview.error].some(error => error instanceof ApiError && error.code === "authentication_required"))
+    if ([today.error, initialPeriod.error, overview.error].some(error => error instanceof ApiError && error.code === "authentication_required"))
       expire();
-  }, [today.error, overview.error, expire]);
+  }, [today.error, initialPeriod.error, overview.error, expire]);
   useEffect(() => {
     if (!active || !range)
       return;
@@ -301,11 +323,11 @@ export function Diary({ api, identity, profileName, disabled, active, execute, e
     <p className="comment">{entry.measurement.comment}</p>
     <ul>{Object.entries(entry.measurement.symptoms).filter(([, value]) => value).map(([key]) => <li key={key}>{t(`d.${key}`)}</li>)}</ul></details>
   </> : <p className="muted">{t("d.noEntry")}</p>}</div>
-  <div className="row-actions">{entry ? <><button disabled={disabled} onClick={() => open({ ...entry.measurement, timezone: zone }, entry.measurement.id, entry.measurement.revision)}>{t("d.edit")}</button>
-   <button disabled={disabled} onClick={() => remove(entry)}>{t("d.remove")}</button></> : <button disabled={disabled} onClick={() => open({ date: day || today.data!.local.today, period, pef: 0, comment: "", symptoms: { cough: false, breathlessness: false, wheezing: false, chest_tightness: false }, timezone: zone })}>{t("d.add")}</button>}</div></article>;
+  <div className="row-actions">{entry ? <><button disabled={disabled||!range} onClick={() => open({ ...entry.measurement, timezone: zone }, entry.measurement.id, entry.measurement.revision)}>{t("d.edit")}</button>
+   <button disabled={disabled||!range} onClick={() => remove(entry)}>{t("d.remove")}</button></> : <button disabled={disabled||!range} onClick={() => open({ date: day || today.data!.local.today, period, pef: 0, comment: "", symptoms: { cough: false, breathlessness: false, wheezing: false, chest_tightness: false }, timezone: zone })}>{t("d.add")}</button>}</div></article>;
   }
   const formatDate = (date: string) => new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${date}T12:00:00Z`));
-  async function applyPeriod(values: {start:string;end:string}, nextPreset: string) {
+  async function applyPeriod(values: {start:string;end:string}, nextPreset: PeriodPreset) {
     setRangeTooLong(false);
     const token=++transition.current;
     const target={...values,timezone:zone,detail:requestedDetail(values.start,values.end,preference)};
@@ -324,7 +346,7 @@ export function Diary({ api, identity, profileName, disabled, active, execute, e
       if(error instanceof ApiError&&error.code==="authentication_required")expire();
     } finally {if(transition.current===token){switching.current=false;setReading(false);}}
   }
-  const selected = (next: string) => {
+  const selected = (next: PeriodPreset) => {
     if(switching.current)return;
     if(next==='custom') {
       if(range)setDates({start:range.start,end:range.end});
@@ -386,7 +408,7 @@ export function Diary({ api, identity, profileName, disabled, active, execute, e
       if(error instanceof ApiError&&error.code==="authentication_required")expire();
     } finally {setReading(false);}
   };
-  return <div className="diary" aria-busy={reading}>
+  return <div className="diary" aria-busy={reading||initialPeriod.isFetching}>
   <div className="diary-heading"><h3>{t("d.today")}{today.data ? ` · ${formatDate(today.data.local.today)}` : ""}</h3>
    <button className="text-button" disabled={disabled} onClick={showProfile}>{t("profile")}</button></div>
   {today.isPending ? <p role="status">{t("loading")}</p> : today.data && overview.data && today.data.basis_id!==overview.data.context.basis_id ? <p role="status">{t("d.changed")}</p> : today.data ? <div className="today-slots">{renderEntry(today.data.am, "am")}{renderEntry(today.data.pm, "pm")}</div> : <div><p role="alert">{t("errors.storage_unavailable")}</p><button disabled={disabled} onClick={()=>void today.refetch()}>{t("retry")}</button></div>}
@@ -401,8 +423,8 @@ export function Diary({ api, identity, profileName, disabled, active, execute, e
     <span className="refresh-actions"><button className="text-button refresh-button" disabled={disabled || reading || !range} onClick={() => void reload(true)}>{t(refreshStatus==="d.refreshing"?"d.refreshing":"d.refresh")}</button><RefreshHelp/></span></div>
    <p role="status" aria-live="polite" className="refresh-status">{refreshStatus&&t(refreshStatus)}</p>
    <div className="period-picker" role="group" aria-label={t('d.selected')}>
-    <div className="period-segments">{['seven','thirty','year'].map(value=><button type="button" key={value} aria-pressed={preset===value} disabled={disabled||reading||overview.isFetching} onClick={()=>selected(value)}>{t(`d.${value}`)}</button>)}</div>
-    <button className="custom-period" type="button" aria-pressed={preset==='custom'} disabled={disabled||reading||overview.isFetching} onClick={()=>selected('custom')}>{t('d.custom')}</button>
+    <div className="period-segments">{PERIOD_PRESETS.map(value=><button type="button" key={value} aria-pressed={!!range&&preset===value} disabled={disabled||!range||reading||overview.isFetching} onClick={()=>selected(value)}>{t(`d.${value}`)}</button>)}</div>
+    <button className="custom-period" type="button" aria-pressed={preset==='custom'} disabled={disabled||!range||reading||overview.isFetching} onClick={()=>selected('custom')}>{t('d.custom')}</button>
    </div>
    {preset === "custom" && <form className="range-form" onSubmit={event => {
     event.preventDefault();
@@ -438,7 +460,9 @@ export function Diary({ api, identity, profileName, disabled, active, execute, e
      <button type="button" disabled={disabled||reading||overview.isFetching||!nextPeriod} onClick={()=>void shiftPeriod(1)}>{t("chart.later")} →</button>
    </div>}
    {noEarlierMeasurements && <p className="muted period-help" id="no-earlier-measurements">{t("chart.noEarlierMeasurements")}</p>}
-   {overview.isPending ? <p role="status">{t("loading")}</p> : overview.data ? <>
+   {!range&&initialPeriod.isError ? <><p role="alert">{t("errors.storage_unavailable")}</p>
+     <button type="button" disabled={disabled||initialPeriod.isFetching} onClick={()=>void initialPeriod.refetch()}>{t("retry")}</button></>
+    : overview.isPending ? <p role="status">{t("loading")}</p> : overview.data ? <>
     {!parent && range && <div className="chart-preference" role="group" aria-label={t("chart.data")}>
       {(["auto","days","months"] as const).filter(value=>value!=="months"||rangeDays(range.start,range.end)>=minimumMonthDays).map(value=><button key={value} disabled={disabled||reading} aria-pressed={activePreference(range.start,range.end,displayPreference)===value} onClick={()=>void changeView(value)}>{t(`chart.${value}`)}</button>)}
     </div>}

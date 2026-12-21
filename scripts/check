@@ -22,5 +22,8 @@ scripts/contracts --check
 npm --prefix frontend run build
 npm --prefix frontend test
 if [[ "$mode" == all ]]; then
-  npm --prefix frontend run e2e
+  # У каждого проекта своя тестовая схема, включая бюджеты авторизации.
+  for project in desktop-chromium mobile-chromium; do
+    npm --prefix frontend run e2e -- --project "$project" --output "../test-results/$project"
+  done
 fi

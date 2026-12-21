@@ -51,7 +51,7 @@ export const aboutText: Record<PublicLanguage, AboutText> = {
     },
     chart: {
       heading: 'Смотрите динамику',
-      text: 'Линия соединяет утренние и вечерние замеры по порядку. Под каждой точкой указаны число месяца и период замера.',
+      text: 'На графике за период до двух недель линия соединяет утренние и вечерние замеры по порядку и прерывается только в дни без измерений. В этом примере под каждой точкой указаны число месяца и период замера.',
       personalPef: 'Личная ПСВ',
       alt: 'Недельный график ПСВ: одна линия соединяет чередующиеся точки утренних и вечерних замеров.',
       scrollHint: 'Прокрутите график вправо, чтобы увидеть всю неделю.',
@@ -126,7 +126,7 @@ export const aboutText: Record<PublicLanguage, AboutText> = {
     },
     chart: {
       heading: 'See how your readings change',
-      text: 'The line connects morning and evening readings in order. Each point is labelled with the day of the month and AM or PM.',
+      text: 'For periods of up to two weeks, the line connects morning and evening readings in order and breaks only on days with no readings. In this example, each point is labelled with the day of the month and AM or PM.',
       personalPef: 'Personal best PEF',
       alt: 'Weekly peak flow chart with one line connecting alternating morning and evening readings.',
       scrollHint: 'Scroll the chart to the right to see the full week.',

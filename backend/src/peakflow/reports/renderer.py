@@ -234,7 +234,7 @@ class ReportLayout:
     def charts(self) -> list[Flowable]:
         """Собрать сегменты с общей шкалой, сохраняя все месяцы в таблицах."""
         result: list[Flowable] = []
-        maximum, bands = self._chart_scale()
+        minimum, maximum, bands = self._chart_scale()
         has_chart = False
         for points in self._chart_segments():
             # Месяц без средней точки всё ещё имеет измерения и полоску долей.
@@ -242,12 +242,12 @@ class ReportLayout:
                 if has_chart:
                     result.append(PageBreak())
                 has_chart = True
-                result.extend(self._chart_segment(points, maximum, bands))
+                result.extend(self._chart_segment(points, minimum, maximum, bands))
             if self.model.calculated.detail == "months":
                 result.append(self._month_table(points))
         return result
 
-    def _chart_scale(self) -> tuple[float, tuple[ZoneBand, ...]]:
+    def _chart_scale(self) -> tuple[int, float, tuple[ZoneBand, ...]]:
         """Выбрать шкалу всего отчёта и фон, совместимый с форматом снимка."""
         calculated = self.model.calculated
         # Геометрия использует готовые значения; не выводим зоны из пикселей.
@@ -262,7 +262,21 @@ class ReportLayout:
             and self.model.parameters.appearance == "lines"
         ):
             maximum = max(maximum, max((band.green_lower or 0 for band in bands), default=0))
-        return maximum * chart_style.SCALE_HEADROOM_FACTOR, bands
+        trimmed_bottom = chart_style.LINE_SCALE_TRIMMED_BOTTOM_PEF
+        trim_empty_red = (
+            self.model.parameters.appearance == "lines"
+            and bool(calculated.entries)
+            and calculated.statistics.counts.red == 0
+            and all(entry.measurement.pef >= trimmed_bottom for entry in calculated.entries)
+            and any(
+                band.red_upper is not None
+                and band.green_lower is not None
+                and band.red_upper > trimmed_bottom
+                for band in bands
+            )
+        )
+        minimum = trimmed_bottom if trim_empty_red else 0
+        return minimum, maximum * chart_style.SCALE_HEADROOM_FACTOR, bands
 
     def _chart_segments(self) -> Iterator[tuple[Point, ...]]:
         """Разбить диапазон на равные сегменты, сохраняя пары AM/PM."""
@@ -288,32 +302,35 @@ class ReportLayout:
             yield tuple(point for group in part for point in group)
 
     def _chart_segment(
-        self, points: tuple[Point, ...], maximum: float, bands: tuple[ZoneBand, ...]
+        self, points: tuple[Point, ...], minimum: int, maximum: float, bands: tuple[ZoneBand, ...]
     ) -> list[Flowable]:
         """Сверстать один непустой график с диапазоном, единицей и легендой."""
         detail = self.model.calculated.detail
+        chart = Chart(
+            points,
+            detail,
+            maximum,
+            WIDTH,
+            self.model.parameters.appearance,
+            bands,
+            self.model.parameters.language,
+            minimum=minimum,
+            period_line_style=self.period_line_style,
+        )
         return [
             self.type.paragraph(
                 date_range(points[0].start, points[-1].end, self.model.parameters.language),
                 heading=True,
             ),
             self.type.paragraph(self.labels["pef"]),
-            Chart(
-                points,
-                detail,
-                maximum,
-                WIDTH,
-                self.model.parameters.appearance,
-                bands,
-                self.model.parameters.language,
-                period_line_style=self.period_line_style,
-            ),
+            chart,
             self.type.paragraph(
                 chart_legend(
                     detail,
                     self.model.parameters.appearance,
                     self.model.parameters.language,
                     period_line_style=self.period_line_style,
+                    compact_period_labels=chart.compact_period_labels,
                 )
             ),
         ]

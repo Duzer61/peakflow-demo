@@ -48,7 +48,7 @@ def local_today(server_time: datetime, timezone: str) -> date:
 
 
 # Эти пределы также передаются форме веба и PDF через контракт.
-SEPARATE_PERIODS_MAX_DAYS = 10
+SEPARATE_PERIODS_MAX_DAYS = 14
 MANUAL_MONTHS_MIN_DAYS = 31
 AUTO_MONTHS_MIN_DAYS = 91
 

@@ -1,4 +1,13 @@
 import constraints from '../api/constraints.json';
+
+export const PERIOD_PRESETS = ['seven', 'fourteen', 'thirty', 'year'] as const;
+export type RelativePeriodPreset = typeof PERIOD_PRESETS[number];
+const ROLLING_PERIOD_DAYS: Record<Exclude<RelativePeriodPreset, 'year'>, number> = {
+  seven: 7,
+  fourteen: 14,
+  thirty: 30,
+};
+
 // DATE остаётся календарной строкой; UTC используется только для арифметики компонентов.
 export function shift(day: string, amount: number) {
   const date = new Date(`${day}T12:00:00Z`);
@@ -18,9 +27,9 @@ export function rangeEndLimit(start: string) {
   anniversary.setUTCFullYear(anniversary.getUTCFullYear() + constraints.rangeCalendarYears);
   return anniversary.setUTCDate(anniversary.getUTCDate() - 1);
 }
-export function relative(day: string, preset: string) {
+export function relative(day: string, preset: RelativePeriodPreset) {
   if (preset !== "year")
-    return { start: shift(day, preset === "thirty" ? -29 : -6), end: day };
+    return { start: shift(day, 1 - ROLLING_PERIOD_DAYS[preset]), end: day };
   const date = new Date(`${day}T12:00:00Z`);
   date.setUTCDate(1);
   date.setUTCMonth(date.getUTCMonth() - 11);

@@ -14113,7 +14113,7 @@
     "chartDetail": {
       "autoMonthsMinDays": 91,
       "manualMonthsMinDays": 31,
-      "separatePeriodsMaxDays": 10
+      "separatePeriodsMaxDays": 14
     },
     "code": {
       "digits": 6,

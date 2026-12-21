@@ -7,11 +7,17 @@
 .chart-navigation {position:absolute;inset:0;pointer-events:none;display:flex;align-items:center;justify-content:space-between;}
 .chart-navigation button {pointer-events:auto;width:44px;height:44px;min-width:44px;padding:0;border:0;background:transparent;font-size:20px;color:#315f54;}
 .chart-navigation button:disabled {opacity:.35;}
+.chart-layout.chart-periods {display:flex;flex-direction:column;padding-inline:0;}
+.chart-periods .chart-navigation {position:static;order:1;justify-content:center;gap:12px;margin-top:6px;}
 .chart-frame {display:flex;min-width:0;border-block:1px solid #e0e8e3;padding-top:8px;}
 .chart-axis {flex:none;font-size:10px;fill:#536b66;}
 .chart-viewport {flex:1;min-width:0;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-color:#9ab3a7 #f1f5f2;}
 .chart-plot {overflow:visible;}
 .chart-grid {stroke:#e1e8e4;stroke-width:1;}
+.chart-grid-vertical {stroke:#365569;stroke-opacity:.11;pointer-events:none;}
+.chart-series,.chart-marker {stroke:#086889;}
+.chart-series {stroke-width:2;stroke-linejoin:round;}
+.chart-marker {stroke-width:1.5;}
 .chart-point {cursor:pointer;outline:none;}
 .chart-point:focus-visible .chart-hit {stroke:#547fbe;stroke-width:2;fill:#547fbe0c;rx:4;}
 .chart-point:hover .chart-hit {fill:#315f5409;}

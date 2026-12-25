@@ -8,8 +8,8 @@ test('корень объясняет назначение дневника и �
     const page = await context.newPage();
     await page.goto('/?utm_source=synthetic');
     await expect(page.getByRole('heading', {name: 'ПикДневник - бесплатный дневник пикфлоуметрии'})).toBeVisible();
-    await expect(page).toHaveTitle('ПикДневник - дневник пикфлоуметрии');
-    await expect(page.locator('meta[name=description]')).toHaveAttribute('content', /показания.*графики.*PDF/);
+    await expect(page).toHaveTitle('ПикДневник - дневник пикфлоуметрии онлайн');
+    await expect(page.locator('meta[name=description]')).toHaveAttribute('content', 'Ведите бесплатный дневник пикфлоуметрии при бронхиальной астме. Записывайте ПСВ и симптомы, отслеживайте цветовые зоны и графики, скачивайте PDF-отчёты для врача.');
     await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', 'http://127.0.0.1:5173/');
     await expect(page.locator('head link[hreflang]')).toHaveCount(0);
     await expect(page.getByRole('main')).toContainText(/показания.*графики.*PDF/);
@@ -28,6 +28,7 @@ test('гостю видны назначение, обе ссылки и дей�
   await page.goto('/?language=ru');
   await expect(page.getByRole('button', {name: 'Войти в дневник', exact: true})).toBeVisible();
   await expect(page.getByRole('button', {name: 'Создать аккаунт', exact: true})).toBeVisible();
+  await expect(page).toHaveTitle('ПикДневник - дневник пикфлоуметрии онлайн');
   await expect(page.getByRole('heading', {name: 'ПикДневник - бесплатный дневник пикфлоуметрии'})).toBeVisible();
   await expect(page.getByRole('link', {name: 'О дневнике', exact: true})).toHaveAttribute('href', '/ru/');
   await expect(page.getByRole('link', {name: 'About the diary', exact: true})).toHaveAttribute('href', '/en/');

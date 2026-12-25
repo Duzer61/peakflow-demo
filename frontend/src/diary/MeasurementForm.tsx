@@ -12,6 +12,14 @@ type Draft = {
   comment: string;
   symptoms: MeasurementInput["symptoms"];
 };
+
+const commentLimit = constraints.comment.maxCodePoints;
+
+function commentLength(value: string) {
+  // Контракт считает кодовые точки, поэтому эмодзи может занимать одну позицию.
+  return Array.from(value).length;
+}
+
 export function MeasurementForm({ initial, disabled, submit, close, children, locked = false }: {
   initial: MeasurementInput;
   disabled: boolean;
@@ -22,9 +30,13 @@ export function MeasurementForm({ initial, disabled, submit, close, children, lo
 }) {
   const { t } = useTranslation();
   const id = useId();
-  const { register, handleSubmit, formState: { errors, isDirty, isSubmitting } } = useForm<Draft>({
+  const { register, watch, handleSubmit, formState: { errors, isDirty, isSubmitting } } = useForm<Draft>({
     defaultValues: { date: initial.date, period: initial.period, pef: String(initial.pef || ""), comment: initial.comment, symptoms: initial.symptoms },
   });
+  const commentId = `${id}-comment`;
+  const counterId = `${commentId}-count`;
+  const errorId = `${commentId}-error`;
+  const used = commentLength(watch("comment"));
   useEffect(() => {
     const leave = (event: BeforeUnloadEvent) => { if (isDirty)
       event.preventDefault(); };
@@ -44,10 +56,17 @@ export function MeasurementForm({ initial, disabled, submit, close, children, lo
    <details open={!!initial.comment || Object.values(initial.symptoms).some(Boolean)}>
     <summary>{t("d.details")}</summary>
     <div className="symptoms">{(["cough", "breathlessness", "wheezing", "chest_tightness"] as const).map(key => <label key={key}><input type="checkbox" {...register(`symptoms.${key}`)}/>{t(`d.${key}`)}</label>)}</div>
-    <div className="field"><label htmlFor={`${id}-comment`}>{t("d.comment")}</label>
-     <textarea id={`${id}-comment`} rows={4} aria-describedby={`${id}-comment-help`} {...register("comment", { validate: value => [...value].length <= constraints.comment.maxCodePoints || "d.tooLong" })}/>
-     <p className="muted" id={`${id}-comment-help`}>{t("d.commentWhitespaceHelp")}</p>
-     {errors.comment && <p role="alert" className="error">{t(String(errors.comment.message))}</p>}</div>
+    <div className="field">
+     <label htmlFor={commentId}>{t("d.comment")}</label>
+     <textarea id={commentId} rows={4} aria-invalid={!!errors.comment}
+       aria-describedby={errors.comment ? `${counterId} ${errorId}` : counterId}
+       {...register("comment", { validate: value => commentLength(value) <= commentLimit })}/>
+     <span id={counterId}
+       className={used > commentLimit ? "comment-count field-error" : "comment-count muted"}>
+       {t("d.commentCount", { used, limit: commentLimit })}
+     </span>
+     {errors.comment && <p id={errorId} role="alert" className="error">{t("d.tooLong", { limit: commentLimit })}</p>}
+    </div>
    </details>
   </fieldset>
   {children}

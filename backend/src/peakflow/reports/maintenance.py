@@ -187,10 +187,12 @@ def _confirm_transfer_stops(q: Queries, storage: Storage, now: datetime) -> None
 
 
 def _prune_records(q: Queries, now: datetime, active: UUID | None) -> None:
-    """Удалить истёкшие карточки и записи за пределами обоих окон квоты."""
+    """Удалить истёкшие карточки после подтверждения остановки их передач."""
     q.execute(
-        "DELETE FROM report_jobs WHERE cleanup_at<=:now "
-        "AND (CAST(:active AS uuid) IS NULL OR id<>:active)",
+        "DELETE FROM report_jobs j WHERE j.cleanup_at<=:now "
+        "AND (CAST(:active AS uuid) IS NULL OR j.id<>:active) "
+        "AND NOT EXISTS (SELECT 1 FROM report_transfers t "
+        "WHERE t.job_id=j.id AND t.stopped_at IS NULL)",
         now=now,
         active=active,
     )

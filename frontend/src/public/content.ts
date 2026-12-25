@@ -31,8 +31,8 @@ export const guestText = {
 };
 
 export const rootMetadata = {
-  title: documentTitles.ru.diary,
-  description: guestText.ru.description,
+  title: `${documentTitles.ru.diary} онлайн`,
+  description: 'Ведите бесплатный дневник пикфлоуметрии при бронхиальной астме. Записывайте ПСВ и симптомы, отслеживайте цветовые зоны и графики, скачивайте PDF-отчёты для врача.',
 };
 
 export const publicLabels = {

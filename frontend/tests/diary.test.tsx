@@ -1,6 +1,7 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
+import constraints from "../src/api/constraints.json";
 import { MeasurementForm } from "../src/diary/MeasurementForm";
 import i18n from "../src/locales";
 test("ошибка сохранения и смена языка сохраняют полный черновик без storage", async () => {
@@ -89,7 +90,7 @@ test("неожиданный JSON успешного HTTP-ответа не по
     writes++;
     return new Response("{}");
   }));
-  const api=authApi(()=>"synthetic-csrf",unknown);
+  const api=authApi(()=>"synthetic-csrf",unknown,"synthetic-account");
   await expect(api.createMeasurement({date:"2026-10-29",period:"am",pef:480,comment:"",symptoms:{cough:false,breathlessness:false,wheezing:false,chest_tightness:false},timezone:"UTC"})).rejects.toBeInstanceOf(UnknownOperation);
   expect(writes).toBe(1);
   expect(unknown).toHaveBeenCalledOnce();
@@ -108,15 +109,43 @@ test("изменённые параметры предупреждают об у
   expect(event.defaultPrevented).toBe(true);
 });
 
-test("правило пустых строк объясняется, черновик до подтверждения сервера не меняется", async () => {
+test("счётчик считает исходный черновик и проверяет предел из контракта", async () => {
+  await i18n.changeLanguage("ru");
+  const user = userEvent.setup();
+  const raw = "\nЯ 🌿\n";
+  const limit = constraints.comment.maxCodePoints;
+  const submit = vi.fn(async (_value: import("../src/diary/MeasurementForm").MeasurementInput) => false);
+  render(<MeasurementForm initial={{ date: "2026-10-30", period: "am", pef: 480,
+    comment: raw, symptoms: { cough: false, breathlessness: false, wheezing: false, chest_tightness: false }, timezone: "UTC" }} disabled={false} submit={submit} close={() => { }}/>);
+  const field = screen.getByLabelText("Комментарий");
+  const save = screen.getByRole("button", { name: "Сохранить измерение" });
+  expect(field).toHaveValue(raw);
+  expect(field).toHaveAccessibleDescription(`5 из ${limit}`);
+
+  const atLimit = "🌿".repeat(limit);
+  const overLimit = atLimit + "я";
+  fireEvent.change(field, { target: { value: overLimit } });
+  expect(field).toHaveAccessibleDescription(`${limit + 1} из ${limit}`);
+  await user.click(save);
+  expect(await screen.findByRole("alert")).toHaveTextContent(`не более ${limit} символов`);
+  expect(submit).not.toHaveBeenCalled();
+  expect(field).toHaveValue(overLimit);
+
+  fireEvent.change(field, { target: { value: atLimit } });
+  await waitFor(() => expect(field).toHaveAccessibleDescription(`${limit} из ${limit}`));
+  await user.click(save);
+  await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+  expect(submit.mock.calls[0]?.[0].comment).toBe(atLimit);
+  expect(field).toHaveValue(atLimit);
+});
+
+test("черновик с пустыми строками отправляется без нормализации на клиенте", async () => {
   await i18n.changeLanguage("ru");
   const user = userEvent.setup();
   const raw = "\nПервый\n\n\n \t\nВторой\n";
   const submit = vi.fn(async (_value: import("../src/diary/MeasurementForm").MeasurementInput) => false);
   render(<MeasurementForm initial={{ date: "2026-10-30", period: "am", pef: 480,
     comment: raw, symptoms: { cough: false, breathlessness: false, wheezing: false, chest_tightness: false }, timezone: "UTC" }} disabled={false} submit={submit} close={() => { }}/>);
-  expect(screen.getByLabelText("Комментарий")).toHaveValue(raw);
-  expect(screen.getByText(/При сохранении.*пуст/)).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Сохранить измерение" }));
   await waitFor(() => expect(submit).toHaveBeenCalledOnce());
   expect(submit.mock.calls[0]?.[0].comment).toBe(raw);

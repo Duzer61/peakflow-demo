@@ -18,6 +18,7 @@ from peakflow.diary.service import ACTIONS as DIARY_ACTIONS
 from peakflow.diary.service import DiaryService
 from peakflow.errors import Rejected
 from peakflow.operations.entrypoints import OperationService
+from peakflow.operations.models import ACCOUNT_BOUND_KINDS
 from peakflow.security.encryption import decrypt
 
 pytestmark = [pytest.mark.integration, pytest.mark.allow_hosts(["127.0.0.1"])]
@@ -85,8 +86,17 @@ class Browser:
     def mutate(
         self, action: str, kind: str, data: dict[str, Any] | None = None, target: str | None = None
     ) -> dict[str, Any]:
-        permit = self.call("permit", {"kind": kind, "target_id": target})
+        permit = self.permit(kind, target)
         return self.call(action, {**(data or {}), "operation": permit}, target)
+
+    def permit(self, kind: str, target: str | None = None) -> dict[str, Any]:
+        """Запросить разрешение от аккаунта, подтверждённого обычной пробой сессии."""
+        body: dict[str, Any] = {"kind": kind, "target_id": target}
+        if kind in ACCOUNT_BOUND_KINDS:
+            profile = self.call("session")["profile"]
+            if profile is not None:
+                body["expected_account_id"] = profile["id"]
+        return self.call("permit", body)
 
     def registration_data(self, email: str = "person@example.invalid") -> dict[str, Any]:
         return {
@@ -377,7 +387,7 @@ def test_code_failure_is_committed_and_expired_code_cannot_be_used(engine: Engin
 def test_password_change_revokes_previous_session_without_replaying_cookie(engine: Engine) -> None:
     b, _ = registered(engine)
     old = dict(b.cookies)
-    permit = b.call("permit", {"kind": "password_change", "target_id": None})
+    permit = b.permit("password_change")
     data = {
         "operation": permit,
         "current_password": PASSWORD,
@@ -737,7 +747,7 @@ def test_profile_receipt_has_revision_and_activity_replay_preserves_time(engine:
     )
     assert result["resource_revision"] == 2
     b.now += timedelta(days=1)
-    permit = b.call("permit", {"kind": "session_activity", "target_id": None})
+    permit = b.permit("session_activity")
     b.call("activity", {"operation": permit})
     b.now += timedelta(minutes=1)
     b.call("activity", {"operation": permit})
@@ -832,7 +842,7 @@ def test_registration_does_not_promote_another_pending_password(engine: Engine) 
 
 def test_permit_cannot_reapply_after_receipt_deletion(engine: Engine) -> None:
     b, _ = registered(engine)
-    permit = b.call("permit", {"kind": "profile_update", "target_id": None})
+    permit = b.permit("profile_update")
     data = {"operation": permit, "expected_revision": 1, "name": "Synthetic immutable outcome"}
     b.call("profileUpdate", data)
     with engine.begin() as db:
@@ -1310,7 +1320,7 @@ def test_receipt_records_owner_after_registration_login_and_security_change(engi
             "captcha": {"token": "local-success"},
         },
     )
-    changed = first.call("permit", {"kind": "password_change", "target_id": None})
+    changed = first.permit("password_change")
     result = first.call(
         "passwordChange",
         {
@@ -1385,7 +1395,7 @@ def test_account_delete_rejects_wrong_password_and_foreign_browser(engine: Engin
             "accountDelete", "account_delete", {"current_password": "Wrong synthetic phrase 2026"}
         )
     assert b.call("session")["authenticated"] is True
-    permit = b.call("permit", {"kind": "account_delete", "target_id": None})
+    permit = b.permit("account_delete")
     foreign = Browser(b.service)
     foreign.call("session")
     with pytest.raises(Rejected, match="operation_expired"):

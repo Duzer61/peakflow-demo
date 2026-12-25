@@ -150,6 +150,24 @@ h3 {
   font-weight: 550;
   line-height: 1.25;
 }
+.page-load-error {
+  max-width: 30rem;
+  margin-block-start: clamp(3.5rem, 14svh, 8rem);
+  border-block-start: 3px solid #8aae9a;
+  text-align: center;
+}
+.page-load-error > h1 {
+  font-size: clamp(1.5rem, 4vw, 1.75rem);
+}
+.page-load-error > h1:focus {
+  outline: none;
+}
+.page-load-error > button {
+  margin-top: 1.5rem;
+}
+.page-load-error > button:focus-visible {
+  outline-color: #306754;
+}
 .about-links {
   display: flex;
   flex-wrap: wrap;

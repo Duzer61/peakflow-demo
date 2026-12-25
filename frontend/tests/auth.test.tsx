@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { StrictMode } from "react";
 import { vi, test, expect } from "vitest";
 import { App } from "../src/app/App";
 import i18n from "../src/locales";
@@ -298,3 +299,78 @@ test("истечение сессии сохраняет черновик про
   );
   vi.unstubAllGlobals();
 });
+
+test.each(["online", "сохранение профиля"])(
+  "устаревший ответ сессии игнорируется после обновления через %s",
+  async (trigger) => {
+    sessionStorage.clear();
+    await i18n.changeLanguage("ru");
+    const accountId = "synthetic-account";
+    const newerEmail = "newer@example.invalid";
+    const newerCsrf = "synthetic-newer-csrf";
+    const sessionResponse = (id: string, email: string, csrf: string) => Response.json({
+      authenticated: true,
+      profile: { id, email, name: null, revision: 1 },
+      csrf_token: csrf,
+    });
+    let finishOlder!: (response: Response) => void;
+    const older = new Promise<Response>(resolve => { finishOlder = resolve; });
+    let sessionRequests = 0;
+    const permits: Request[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (request: Request) => {
+      const path = new URL(request.url).pathname;
+      if (path.endsWith("/session")) {
+        sessionRequests++;
+        if (sessionRequests === 1)
+          return sessionResponse(accountId, "initial@example.invalid", "synthetic-initial-csrf");
+        if (sessionRequests === 2) return older;
+        return sessionResponse(accountId, newerEmail, newerCsrf);
+      }
+      if (path.endsWith("/permits")) {
+        permits.push(request);
+        return Response.json({
+          operation_id: "synthetic-id",
+          permit: "synthetic-permit",
+          expires_at: "2026-10-29T14:00:00Z",
+        });
+      }
+      if (path.endsWith("/account")) return Response.json({});
+      if (path.endsWith("/registration/config"))
+        return Response.json({ registration_enabled: false });
+      return Response.json({ code: "storage_unavailable" }, { status: 503 });
+    }));
+    try {
+      const user = userEvent.setup();
+      render(<StrictMode><App /></StrictMode>);
+      await user.click((await screen.findAllByRole("button", { name: "Профиль" }))[0]!);
+      expect(screen.getByText("initial@example.invalid")).toBeVisible();
+      expect(sessionRequests).toBe(1);
+
+      fireEvent(window, new Event("focus"));
+      await waitFor(() => expect(sessionRequests).toBe(2));
+      if (trigger === "online") {
+        fireEvent(window, new Event("online"));
+      } else {
+        await user.type(screen.getByLabelText("Имя (необязательно)"), "Updated name");
+        await user.click(screen.getByRole("button", { name: "Сохранить" }));
+      }
+      expect(await screen.findByText(newerEmail)).toBeVisible();
+      expect(sessionRequests).toBe(3);
+
+      await act(async () => finishOlder(
+        sessionResponse("stale-account", "stale@example.invalid", "synthetic-stale-csrf"),
+      ));
+      expect(screen.getByText(newerEmail)).toBeVisible();
+
+      const previousPermits = permits.length;
+      await user.type(screen.getByLabelText("Имя (необязательно)"), " New draft");
+      await user.click(screen.getByRole("button", { name: "Сохранить" }));
+      await waitFor(() => expect(permits).toHaveLength(previousPermits + 1));
+      const permit = permits.at(-1)!;
+      expect(permit.headers.get("X-CSRF-Token")).toBe(newerCsrf);
+      expect(await permit.json()).toMatchObject({ expected_account_id: accountId });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  },
+);

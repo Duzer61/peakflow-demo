@@ -71,7 +71,7 @@ CSRF выводится HMAC из исходного browser-cookie и серв�
 | GET /session | Probe/контекст/CSRF, без idle-продления |
 | GET /auth/registration/config | Доступность регистрации для публичной страницы и приложения |
 | POST /session/activity | Явное открытие/действие интерфейса; продлить idle в пределах absolute |
-| POST /operations/permits | Выдать новый UUID+permit для указанного типа/цели |
+| POST /operations/permits | Выдать новый UUID+permit для указанного типа, цели и ожидаемого аккаунта |
 | GET /operations/{operation_id} | Получить минимальное подтверждение в browser-контексте |
 | POST /auth/login, /auth/logout | Вход с ротацией и выход с отзывом сессии |
 | POST /auth/registration, /auth/recovery, /auth/email-change | Начать отдельный flow |
@@ -95,6 +95,14 @@ CSRF выводится HMAC из исходного browser-cookie и серв�
 | GET /reports/{report_id} | Статус собственного job без продления idle |
 | GET/HEAD /reports/{report_id}/file | Файл/метаданные, свежая проверка каждого GET/Range |
 | POST /reports/{report_id}/downloaded | Подтвердить передачу доступного файла браузеру |
+
+Для измерений, настроек сравнения, профиля, PDF, смены пароля, удаления аккаунта,
+выхода и activity запрос permit должен содержать `expected_account_id` открытого
+профиля. Сервер сверяет его с действующей сессией под блокировкой. При несовпадении
+или пропуске поля при действующей сессии сервер возвращает `account_context_changed`
+без выдачи permit. При отсутствии сессии требуется повторный вход.
+Вход и гостевые заявки могут запрашивать permit без ID аккаунта. Если ID указан,
+проверка совпадения действует и для них.
 
 Изменения используют `operation` в JSON, кроме выдачи permit и идемпотентной
 отметки скачивания. Отметка проверяет Origin/CSRF, владельца и срок ready.

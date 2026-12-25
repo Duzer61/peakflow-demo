@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   createBrowserRouter,
   RouterProvider,
@@ -38,6 +38,7 @@ const AdminPanel = lazy(() => import("../admin/AdminPanel").then(module => ({ de
 
 const MILLISECONDS_PER_SECOND = 1000;
 const RATE_LIMIT_ERROR = "errors.rate_limited";
+const SESSION_QUERY_KEY = ["session"] as const;
 
 type Mode =
   | "welcome"
@@ -65,6 +66,9 @@ function Shell() {
   const aboutDiaryPath = english ? "/en/" : "/ru/";
   const query = useQueryClient();
   const csrf = useRef("");
+  const refreshSequence = useRef(0);
+  const queryRefresh = useRef<number | null>(null);
+  const appliedRefresh = useRef<{ sequence: number; state: Session } | null>(null);
   const navigate = useNavigate();
   const location = useLocation();
   const previousPath = useRef(location.pathname);
@@ -96,7 +100,7 @@ function Shell() {
   const retryPending = retryUntil !== null && clock < retryUntil;
   const [identity, setIdentity] = useState<string | null>(null);
   const title = useRef<HTMLHeadingElement>(null);
-  const [api] = useState(() => authApi(() => csrf.current, setPending));
+  const [browserApi] = useState(() => authApi(() => csrf.current, setPending, null));
   const [administration] = useState(() => adminApi(() => csrf.current));
   useEffect(()=>{
     if(previousPath.current!==location.pathname){
@@ -105,8 +109,8 @@ function Shell() {
     }
   },[location.pathname]);
   const session = useQuery({
-    queryKey: ["session"],
-    queryFn: async () => {const state = await api.session(); csrf.current = state.csrf_token; return state;},
+    queryKey: SESSION_QUERY_KEY,
+    queryFn: () => refresh("query"),
     retry: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
@@ -119,11 +123,29 @@ function Shell() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[]);
   const profile = session.data?.profile || (reauth ? draftProfile : null);
+  const accountId = profile?.id ?? null;
+  // Обработчики сохраняют ID отрисованного профиля даже при параллельном обновлении сессии.
+  const api = useMemo(
+    () => accountId ? authApi(() => csrf.current, setPending, accountId) : browserApi,
+    [accountId, browserApi],
+  );
 
-  async function refresh() {
-    const state = await api.session();
+  async function refresh(source: "query" | "manual" = "manual") {
+    const sequence = ++refreshSequence.current;
+    const fromQuery = source === "query";
+    queryRefresh.current = fromQuery ? sequence : null;
+    // Отменяем более раннюю запись queryFn в кэш. При перемонтировании
+    // начальное HTTP-чтение должно оставаться общим для подписчиков запроса.
+    if (!fromQuery) void query.cancelQueries({ queryKey: SESSION_QUERY_KEY, exact: true });
+    const state = await browserApi.session();
+    // Запоздавший ответ не меняет профиль, CSRF, кэш и результат для явного вызова.
+    if (appliedRefresh.current && sequence < appliedRefresh.current.sequence)
+      return appliedRefresh.current.state;
+    if (fromQuery && queryRefresh.current !== sequence) return state;
+    appliedRefresh.current = { sequence, state };
     csrf.current = state.csrf_token;
     if (
+      !fromQuery &&
       state.profile &&
       identityRef.current &&
       state.profile.id !== identityRef.current
@@ -138,20 +160,10 @@ function Shell() {
       setIdentity(state.profile.id);
       identityRef.current = state.profile.id;
       setDraftProfile(state.profile);
-    } else if (identityRef.current) setReauth(true);
-    query.setQueryData(["session"], state);
+    } else if (!fromQuery && identityRef.current) setReauth(true);
+    if (!fromQuery) query.setQueryData(SESSION_QUERY_KEY, state);
     return state;
   }
-  useEffect(() => {
-    if (session.data) {
-      csrf.current = session.data.csrf_token;
-      if (session.data.profile) {
-        setIdentity(session.data.profile.id);
-        identityRef.current = session.data.profile.id;
-        setDraftProfile(session.data.profile);
-      }
-    }
-  }, [session.data]);
   useEffect(() => {
     if (!session.data) return;
     const id = sessionStorage.getItem("peakflow.flow");
@@ -321,7 +333,9 @@ function Shell() {
   const guestLanding = sessionReady && !profile && !activeFlow && formMode === "welcome";
   const guestFallback = session.isError && location.pathname === "/";
   const loginVisible = sessionReady && !activeFlow && formMode === "login";
-  const documentTitle = t(loginVisible ? "loginDocumentTitle" : "diaryDocumentTitle");
+  const guestHome = location.pathname === "/" && (guestLanding || guestFallback);
+  const documentTitle = t(loginVisible ? "loginDocumentTitle"
+    : guestHome ? "guestDocumentTitle" : "diaryDocumentTitle");
   useLayoutEffect(() => {
     document.documentElement.lang = i18n.language;
     document.title = documentTitle;
@@ -627,12 +641,29 @@ function Shell() {
   );
 }
 
+function PageLoadError() {
+  const { t } = useTranslation();
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    title.current?.focus();
+  }, []);
+
+  return (
+    <main className="panel welcome-fallback page-load-error">
+      <h1 ref={title} tabIndex={-1}>{t("pageLoadError")}</h1>
+      <button type="button" className="primary" onClick={() => window.location.reload()}>
+        {t("reloadPage")}
+      </button>
+    </main>
+  );
+}
+
 export function App() {
   const [query] = useState(
     () => new QueryClient({ defaultOptions: { queries: { retry: false } } }),
   );
   const [router] = useState(() =>
-    createBrowserRouter([{ path: "*", element: <Shell /> }]),
+    createBrowserRouter([{ path: "*", element: <Shell />, errorElement: <PageLoadError /> }]),
   );
   return (
     <QueryClientProvider client={query}>

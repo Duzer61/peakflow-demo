@@ -1922,8 +1922,21 @@
       },
       "OperationPermitRequest": {
         "additionalProperties": false,
-        "description": "Сервер выбирает UUID; клиент указывает тип и цель.",
+        "description": "Клиент указывает тип, цель и аккаунт формы для операций от имени аккаунта.",
         "properties": {
+          "expected_account_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Expected Account Id"
+          },
           "kind": {
             "enum": [
               "measurement_create",
@@ -2173,6 +2186,7 @@
         "properties": {
           "code": {
             "enum": [
+              "account_context_changed",
               "admin_broadcast_busy",
               "admin_confirmation_required",
               "admin_forbidden",
@@ -2273,6 +2287,7 @@
           },
           "type": {
             "enum": [
+              "urn:peakflow:problem:account_context_changed",
               "urn:peakflow:problem:admin_broadcast_busy",
               "urn:peakflow:problem:admin_confirmation_required",
               "urn:peakflow:problem:admin_forbidden",
@@ -14164,6 +14179,10 @@
     }
   },
   "x-problem-codes": {
+    "account_context_changed": {
+      "status": 409,
+      "type": "urn:peakflow:problem:account_context_changed"
+    },
     "admin_broadcast_busy": {
       "status": 409,
       "type": "urn:peakflow:problem:admin_broadcast_busy"

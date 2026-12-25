@@ -8,7 +8,13 @@ from uuid import uuid4
 from sqlalchemy import RowMapping
 
 from peakflow.errors import Rejected
-from peakflow.operations.models import OperationContext, OperationKind, Permit, ReceiptDetails
+from peakflow.operations.models import (
+    ACCOUNT_BOUND_KINDS,
+    OperationContext,
+    OperationKind,
+    Permit,
+    ReceiptDetails,
+)
 from peakflow.operations.repository import OperationRepository
 from peakflow.security.primitives import auth_key_id, canonical, mac
 from peakflow.security.signing import sign, unsign
@@ -27,16 +33,24 @@ class Operations:
         self.repo = repository
 
     def issue(self, ctx: OperationContext, data: dict[str, Any]) -> dict[str, Any]:
-        """Выдать новый permit без хранения пользовательского payload."""
+        """Сверить аккаунт формы со свежим контекстом под locks и выдать permit без записи."""
+        kind = data["kind"]
+        account_id = str(ctx.account_id) if ctx.account_id else None
+        expected_account_id = data.get("expected_account_id")
+        if kind in ACCOUNT_BOUND_KINDS or expected_account_id is not None:
+            if account_id is None:
+                raise Rejected("authentication_required")
+            if expected_account_id != account_id:
+                raise Rejected("account_context_changed")
         identity, expiry = str(uuid4()), ctx.now + PERMIT_TTL
         payload = {
             "v": PERMIT_VERSION,
             "key": auth_key_id(),
             "id": identity,
             "browser": str(ctx.browser_id),
-            "account": str(ctx.account_id) if ctx.account_id else None,
+            "account": account_id,
             "security": ctx.security_revision,
-            "kind": data["kind"],
+            "kind": kind,
             "target": data["target_id"],
             "issued": ctx.now.timestamp(),
             "expires": expiry.timestamp(),

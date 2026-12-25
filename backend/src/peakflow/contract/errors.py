@@ -20,6 +20,7 @@ ERRORS = {
     "password_rejected": 422,
     "password_distinct_characters": 422,
     "authentication_required": 403,
+    "account_context_changed": 409,
     "credentials_invalid": 403,
     "csrf_failed": 403,
     "origin_rejected": 403,

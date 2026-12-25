@@ -318,13 +318,16 @@ export function Diary({ api, identity, profileName, disabled, active, execute, e
     {t(`d.${zoneName ?? "noComparison"}`)}
    </p>
    {comparison?.unavailable && <p className="muted">{t(`d.${comparison.unavailable}`)}</p>}
-   <details open={expanded || undefined}><summary>{t("d.viewDetails")}</summary>
-    {comparison?.basis_display && <p className="muted">{t(predicted ? "d.predictedBasis" : "d.personalBasis", { value: comparison.basis_display })}</p>}
-    <p className="comment">{entry.measurement.comment}</p>
-    <ul>{Object.entries(entry.measurement.symptoms).filter(([, value]) => value).map(([key]) => <li key={key}>{t(`d.${key}`)}</li>)}</ul></details>
   </> : <p className="muted">{t("d.noEntry")}</p>}</div>
   <div className="row-actions">{entry ? <><button disabled={disabled||!range} onClick={() => open({ ...entry.measurement, timezone: zone }, entry.measurement.id, entry.measurement.revision)}>{t("d.edit")}</button>
-   <button disabled={disabled||!range} onClick={() => remove(entry)}>{t("d.remove")}</button></> : <button disabled={disabled||!range} onClick={() => open({ date: day || today.data!.local.today, period, pef: 0, comment: "", symptoms: { cough: false, breathlessness: false, wheezing: false, chest_tightness: false }, timezone: zone })}>{t("d.add")}</button>}</div></article>;
+   <button disabled={disabled||!range} onClick={() => remove(entry)}>{t("d.remove")}</button></> : <button disabled={disabled||!range} onClick={() => open({ date: day || today.data!.local.today, period, pef: 0, comment: "", symptoms: { cough: false, breathlessness: false, wheezing: false, chest_tightness: false }, timezone: zone })}>{t("d.add")}</button>}</div>
+   {entry && <details open={expanded || undefined}>
+    <summary>{t("d.viewDetails")}</summary>
+    {comparison?.basis_display && <p className="muted">{t(predicted ? "d.predictedBasis" : "d.personalBasis", { value: comparison.basis_display })}</p>}
+    <p className="comment">{entry.measurement.comment}</p>
+    <ul>{Object.entries(entry.measurement.symptoms).filter(([, value]) => value).map(([key]) => <li key={key}>{t(`d.${key}`)}</li>)}</ul>
+   </details>}
+  </article>;
   }
   const formatDate = (date: string) => new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${date}T12:00:00Z`));
   async function applyPeriod(values: {start:string;end:string}, nextPreset: PeriodPreset) {

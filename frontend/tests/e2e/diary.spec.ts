@@ -1,4 +1,5 @@
 import { expect, test, type Page, type APIRequestContext } from "@playwright/test";
+import constraints from "../../src/api/constraints.json" with { type: "json" };
 async function register(page: Page, request: APIRequestContext) {
   await page.route("**/*", async (route) => new URL(route.request().url()).hostname === "127.0.0.1" ? route.continue() : route.abort());
   await page.goto("/");
@@ -207,6 +208,56 @@ test("дневник: конфликт вкладок, потерянный от
   await expect(second.getByRole("dialog")).toHaveCount(0);
   await second.close();
 });
+
+test("дневник: смена аккаунта в соседней вкладке блокирует сохранение черновика", async ({ page, request, context }) => {
+  const email = await register(page, request);
+  const firstSession = await page.request.get("/api/v1/session");
+  const { profile: firstProfile } = await firstSession.json() as { profile: { id: string } };
+  const addToday = (tab: Page) => tab.locator(".today-slots").getByRole("button", {
+    name: "Добавить измерение", exact: true,
+  });
+  await addToday(page).first().click();
+  const draft = page.getByRole("dialog");
+  await draft.getByLabel("ПСВ, л/мин").fill("523");
+
+  // Фоновая проверка может ещё не увидеть смену сессии, пока форма остаётся открытой.
+  await page.route("**/api/v1/session", route => route.abort());
+  const second = await context.newPage();
+  await second.goto("/");
+  await second.getByRole("button", { name: "Выйти", exact: true }).click();
+  await expect(second.getByRole("button", { name: "Выйти", exact: true })).toHaveCount(0);
+  await register(second, request);
+  const secondSession = await second.request.get("/api/v1/session");
+  const { profile: secondProfile } = await secondSession.json() as { profile: { id: string } };
+  expect(secondProfile.id).not.toBe(firstProfile.id);
+
+  let writes = 0;
+  await page.route("**/api/v1/measurements", async route => {
+    writes++;
+    await route.abort();
+  });
+  const permit = page.waitForResponse(response => response.url().endsWith("/operations/permits") &&
+    response.request().postDataJSON()?.kind === "measurement_create");
+  await draft.getByRole("button", { name: "Сохранить измерение", exact: true }).click();
+  const rejected = await permit;
+  expect(rejected.request().postDataJSON().expected_account_id).toBe(firstProfile.id);
+  expect(rejected.status()).toBe(409);
+  expect(await rejected.json()).toHaveProperty("code", "account_context_changed");
+  await expect(draft.getByRole("alert")).toContainText("В этой вкладке открыт другой аккаунт");
+  await expect(draft.getByLabel("ПСВ, л/мин")).toHaveValue("523");
+  expect(writes).toBe(0);
+
+  await second.reload();
+  await expect(addToday(second)).toHaveCount(2);
+  await second.getByRole("button", { name: "Выйти", exact: true }).click();
+  await expect(second.getByRole("button", { name: "Выйти", exact: true })).toHaveCount(0);
+  await second.goto("/?action=login");
+  await second.getByLabel("Email", { exact: true }).fill(email);
+  await second.getByLabel("Пароль", { exact: true }).fill("Diary synthetic phrase 2026");
+  await second.getByRole("button", { name: "Войти", exact: true }).click();
+  await expect(addToday(second)).toHaveCount(2);
+});
+
 test("отмена: пауза таймера и занятый слот сохраняют восстановление", async ({ page, request, context }, testInfo) => {
   await register(page, request);
   // Both dates used by undo must stay in view when the current week moves.
@@ -907,29 +958,64 @@ test('края графика совпадают с данными и натив
   }
 });
 
-test("комментарий: нормализация пустых строк после сохранения без прыжков ввода", async ({ page, request }) => {
+test("подробности измерения: ширина карточки, поля симптомов и счётчик комментария", async ({ page, request, isMobile }, testInfo) => {
   await register(page, request);
   await page.getByRole("button", { name: "Добавить измерение", exact: true }).first().click();
   await page.getByLabel("ПСВ, л/мин", { exact: true }).fill("480");
   await page.getByText("Добавить подробности", { exact: true }).last().click();
+  const form = page.getByRole("dialog");
+  const cough = form.getByText("Кашель", { exact: true });
+  const nextRow = form.getByText(isMobile ? "Одышка" : "Свистящее дыхание", { exact: true });
+  const firstBox = (await cough.boundingBox())!;
+  const nextBox = (await nextRow.boundingBox())!;
+  const rowGap = nextBox.y - (firstBox.y + firstBox.height);
+  expect(firstBox.height).toBeGreaterThanOrEqual(44);
+  expect(rowGap).toBeGreaterThanOrEqual(0);
+  expect(rowGap).toBeLessThanOrEqual(6);
+  await cough.click();
+  await expect(form.getByRole("checkbox", { name: "Кашель", exact: true })).toBeChecked();
+
+  const limit = constraints.comment.maxCodePoints;
+  const comment = form.getByLabel("Комментарий", { exact: true });
+  await expect(form.getByText(`0 из ${limit}`, { exact: true })).toBeVisible();
+  await expect(comment).toHaveAccessibleDescription(`0 из ${limit}`);
+  await comment.fill("После сна.");
+  await expect(comment).toHaveAccessibleDescription(`10 из ${limit}`);
+  expect(await form.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await form.screenshot({ path: testInfo.outputPath("measurement-form.png") });
   const raw = "\nПервый\nобычная строка\n\n \t\n\nВторой\n";
-  await page.getByLabel("Комментарий", { exact: true }).fill(raw);
-  await expect(page.getByLabel("Комментарий", { exact: true })).toHaveValue(raw);
-  await expect(page.getByText(/При сохранении пустые строки/)).toBeVisible();
+  await comment.fill(raw);
+  await expect(comment).toHaveValue(raw);
+  await expect(comment).toHaveAccessibleDescription(`${Array.from(raw).length} из ${limit}`);
   await page.getByRole("button", { name: "Сохранить измерение", exact: true }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(form).toHaveCount(0);
+  const card = page.locator(".today-slots .measurement-row").filter({
+    has: page.getByRole("button", { name: "Редактировать", exact: true }),
+  });
+  const details = card.locator("details");
+  const text = details.locator(".comment");
+  if (!await text.isVisible()) await details.locator("summary").click();
+  await expect(text).toBeVisible();
+  const commentBox = (await text.boundingBox())!;
+  const deleteBox = (await card.getByRole("button", { name: "Удалить", exact: true }).boundingBox())!;
+  expect(commentBox.y).toBeGreaterThan(deleteBox.y + deleteBox.height);
+  expect(commentBox.x + commentBox.width).toBeCloseTo(deleteBox.x + deleteBox.width, 0);
+  await card.screenshot({ path: testInfo.outputPath("measurement-card.png") });
+
   await page.reload();
   await page.getByRole("button", { name: "Редактировать", exact: true }).first().click();
-  await expect(page.getByLabel("Комментарий", { exact: true })).toHaveValue("Первый\nобычная строка\n\nВторой");
-  const extreme = "\n".repeat(499) + "Z";
-  await page.getByLabel("Комментарий", { exact: true }).fill(extreme);
-  await expect(page.getByLabel("Комментарий", { exact: true })).toHaveValue(extreme);
+  await expect(comment).toHaveValue("Первый\nобычная строка\n\nВторой");
+  const extreme = "\n".repeat(limit - 1) + "Z";
+  await comment.fill(extreme);
+  await expect(comment).toHaveValue(extreme);
+  await expect(comment).toHaveAccessibleDescription(`${limit} из ${limit}`);
   await page.getByRole("button", { name: "Сохранить измерение", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.getByRole("button", { name: "RU / EN" }).click();
   await page.getByRole("button", { name: "Edit", exact: true }).first().click();
-  await expect(page.getByLabel("Comment", { exact: true })).toHaveValue("Z");
-  await expect(page.getByText(/On saving, blank lines/)).toBeVisible();
+  const englishComment = page.getByLabel("Comment", { exact: true });
+  await expect(englishComment).toHaveValue("Z");
+  await expect(englishComment).toHaveAccessibleDescription(`1 of ${limit}`);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 

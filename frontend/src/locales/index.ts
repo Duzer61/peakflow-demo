@@ -5,7 +5,7 @@ import { initReactI18next } from "react-i18next";
 import constraints from "../api/constraints.json";
 import { chartRu, chartEn } from "../diary/chart-translations";
 import { diaryRu, diaryEn } from "../diary/translations";
-import { brandName, documentTitles, guestText, publicLabels, welcomeTitles } from "../public/content";
+import { brandName, documentTitles, guestText, publicLabels, rootMetadata, welcomeTitles } from "../public/content";
 
 const { minCodePoints, maxCodePoints, shortMaxCodePoints, shortMinDistinctCodePoints } =
   constraints.password;
@@ -24,6 +24,7 @@ const ru = {
   tagline: "Личный дневник дыхания",
   brandName: brandName.ru,
   diaryDocumentTitle: documentTitles.ru.diary,
+  guestDocumentTitle: rootMetadata.title,
   loginDocumentTitle: documentTitles.ru.login,
   welcome: welcomeTitles.ru,
   guestDescription: guestText.ru.description,
@@ -75,6 +76,8 @@ const ru = {
   save: "Сохранить",
   saving: "Подождите…",
   loading: "Загружаем…",
+  pageLoadError: "Не удалось загрузить страницу",
+  reloadPage: "Обновить страницу",
   diary: "Дневник",
   account: "Аккаунт",
   logout: "Выйти",
@@ -131,6 +134,7 @@ const ru = {
     password_distinct_characters:
       `Используйте хотя бы ${shortMinDistinctCodePoints} разных символов или сделайте пароль не короче ${shortMaxCodePoints + 1} символов.`,
     authentication_required: "Вход истёк. Войдите снова.",
+    account_context_changed: "В этой вкладке открыт другой аккаунт. Обновите страницу и проверьте аккаунт перед сохранением.",
     flow_context_lost: "Контекст браузера утрачен. Обновите страницу.",
     registration_confirmation_required: "Отметьте обе галочки.",
     registration_documents_changed: "Документы обновились. Обновите страницу и заполните форму заново.",
@@ -163,6 +167,7 @@ const en = {
   tagline: "Peak flow diary",
   brandName: brandName.en,
   diaryDocumentTitle: documentTitles.en.diary,
+  guestDocumentTitle: documentTitles.en.diary,
   loginDocumentTitle: documentTitles.en.login,
   welcome: welcomeTitles.en,
   guestDescription: guestText.en.description,
@@ -214,6 +219,8 @@ const en = {
   save: "Save",
   saving: "Please wait…",
   loading: "Loading…",
+  pageLoadError: "Could not load the page",
+  reloadPage: "Reload page",
   diary: "Diary",
   account: "Account",
   logout: "Sign out",
@@ -271,6 +278,7 @@ const en = {
     password_distinct_characters:
       `Use at least ${shortMinDistinctCodePoints} different characters or make your password at least ${shortMaxCodePoints + 1} characters long.`,
     authentication_required: "Your session expired. Sign in again.",
+    account_context_changed: "This tab shows a different account. Reload the page and check your account before saving.",
     flow_context_lost: "Browser context was lost. Reload the page.",
     registration_confirmation_required: "Select both checkboxes.",
     registration_documents_changed: "The documents have changed. Reload the page and fill in the form again.",

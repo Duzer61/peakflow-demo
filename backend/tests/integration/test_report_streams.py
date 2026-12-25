@@ -1,6 +1,7 @@
 """ASGI backpressure/disconnect освобождают физический fd и долговечный PG-слот."""
 
 import asyncio
+from datetime import timedelta
 from pathlib import Path
 
 import anyio
@@ -12,9 +13,32 @@ from test_diary import engine as engine
 from test_reports import ready_report
 
 from peakflow.reports import download as d
+from peakflow.reports.maintenance import cleanup
 from peakflow.reports.storage import Storage
 
 pytestmark = [pytest.mark.integration, pytest.mark.allow_hosts(["127.0.0.1"])]
+
+
+def test_cleanup_preserves_transfer_until_physical_stop(engine: Engine, tmp_path: Path) -> None:
+    """Сверка сохраняет истёкшую карточку, пока открыт fd передачи."""
+    b, identity = ready_report(engine, tmp_path)
+    storage = Storage(tmp_path)
+    response = d.download(engine, storage, identity, b.cookies, b.now, None, False)
+    assert isinstance(response, d.FileResponse)
+    cleanup_at = b.now + timedelta(days=1)
+
+    # Имитация остановки процесса без записи stopped_at в PostgreSQL.
+    with response.transfer.lock, response.transfer.file:
+        cleanup(engine, storage, cleanup_at)
+        with engine.connect() as db:
+            transfer = db.execute(text("SELECT id,stopped_at FROM report_transfers")).one_or_none()
+            assert transfer == (response.transfer.id, None)
+            assert db.scalar(text("SELECT state FROM report_jobs")) == "expired"
+
+    cleanup(engine, storage, cleanup_at)
+    with engine.connect() as db:
+        assert db.scalar(text("SELECT count(*) FROM report_transfers")) == 0
+        assert db.scalar(text("SELECT count(*) FROM report_jobs")) == 0
 
 
 class StalledSend:

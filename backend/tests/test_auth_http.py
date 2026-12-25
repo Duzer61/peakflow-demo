@@ -218,7 +218,11 @@ def request_body(endpoint: Endpoint) -> dict[str, Any] | None:
     if endpoint.request is None:
         return None
     additions: dict[str, dict[str, Any]] = {
-        "OperationPermitRequest": {"kind": "login", "target_id": None},
+        "OperationPermitRequest": {
+            "kind": "measurement_create",
+            "target_id": None,
+            "expected_account_id": ID,
+        },
         "Mutation": {},
         "Login": {
             "email": "test@example.invalid",
@@ -486,12 +490,13 @@ def test_apps_keep_their_engine_hosts_and_single_logging_handler(
                 ).status_code
                 == 200
             )
+    login_permit_body = {"kind": "login", "target_id": None, "expected_account_id": None}
     assert probe.calls == [
         (second_engine, "session", {}, None),
         (first_engine, "session", {}, None),
-        (first_engine, "permit", {"kind": "login", "target_id": None}, None),
+        (first_engine, "permit", login_permit_body, None),
         (first_engine, "today", {"timezone": "UTC"}, None),
-        (second_engine, "permit", {"kind": "login", "target_id": None}, None),
+        (second_engine, "permit", login_permit_body, None),
         (second_engine, "today", {"timezone": "UTC"}, None),
     ]
     first_engine.dispose()

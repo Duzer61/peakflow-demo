@@ -68,6 +68,18 @@ def create(b: Browser, **values: Any) -> dict[str, Any]:
     )
 
 
+@pytest.mark.parametrize("with_other_account", [False, True])
+def test_measurement_permit_requires_intended_account(
+    engine: Engine, with_other_account: bool
+) -> None:
+    b, _ = registered(engine)
+    body: dict[str, Any] = {"kind": "measurement_create", "target_id": None}
+    if with_other_account:
+        body["expected_account_id"] = str(uuid4())
+    with pytest.raises(Rejected, match="^account_context_changed$"):
+        b.call("permit", body)
+
+
 def test_common_background_covers_empty_dates_and_neutral_mode(engine: Engine) -> None:
     b, _ = registered(engine)
     query = {"start": "2026-10-26", "end": "2026-10-29", "timezone": "UTC", "detail": "days"}
@@ -106,7 +118,7 @@ def test_common_background_covers_empty_dates_and_neutral_mode(engine: Engine) -
 
 def test_crud_receipt_rollback_and_new_undo_identity(engine: Engine) -> None:
     b, _ = registered(engine)
-    permit = b.call("permit", {"kind": "measurement_create", "target_id": None})
+    permit = b.permit("measurement_create")
     data = {"measurement": measurement(), "operation": permit}
     result = b.call("measurementCreate", data)
     assert result["measurements_revision"] == 1
@@ -230,10 +242,7 @@ def test_concurrent_slot_and_expired_permit_after_receipt_cleanup(engine: Engine
         },
     )
     browsers = [b, other]
-    permits = [
-        browser.call("permit", {"kind": "measurement_create", "target_id": None})
-        for browser in browsers
-    ]
+    permits = [browser.permit("measurement_create") for browser in browsers]
     with ThreadPoolExecutor(2) as pool:
         outcomes = list(pool.map(concurrent_create, browsers, permits))
     assert sorted(outcomes) == ["measurement_slot_occupied", "ok"]
@@ -284,7 +293,7 @@ def test_replay_payload_owner_and_revoked_access(engine: Engine) -> None:
     from test_auth import code
 
     b, _ = registered(engine)
-    permit = b.call("permit", {"kind": "measurement_create", "target_id": None})
+    permit = b.permit("measurement_create")
     payload = {"operation": permit, "measurement": measurement()}
     result = b.call("measurementCreate", payload)
     with pytest.raises(Rejected, match="operation_payload_changed"):
@@ -342,7 +351,7 @@ def test_comparison_history_last_personal_zone_binding_and_receipt(engine: Engin
     data = {
         **changed,
         "confirmation": preview["confirmation"],
-        "operation": b.call("permit", {"kind": "comparison_update", "target_id": None}),
+        "operation": b.permit("comparison_update"),
     }
     result = b.call("comparisonApply", data)
     assert b.call("comparisonApply", data) == result
@@ -465,7 +474,7 @@ class ExpiringClock:
 
 def test_deadline_rechecked_after_context_locks(engine: Engine) -> None:
     b, _ = registered(engine)
-    permit = b.call("permit", {"kind": "measurement_create", "target_id": None})
+    permit = b.permit("measurement_create")
     b.service.clock = ExpiringClock(b.now)
     with pytest.raises(Rejected, match="operation_expired"):
         b.call("measurementCreate", {"measurement": measurement(), "operation": permit})
@@ -544,7 +553,7 @@ def test_projection_preserves_half_up_display_and_am_pm(engine: Engine) -> None:
 
 def test_real_diary_action_updates_idle_once_but_reads_and_replay_do_not(engine: Engine) -> None:
     b, _ = registered(engine)
-    permit = b.call("permit", {"kind": "measurement_create", "target_id": None})
+    permit = b.permit("measurement_create")
     payload = {"operation": permit, "measurement": measurement()}
     b.now += timedelta(minutes=10)
     b.call("measurementCreate", payload)
@@ -621,7 +630,7 @@ def test_overview_reports_earlier_measurements_for_owner_and_refreshes_after_del
 
 def test_comment_normalization_persists_and_replays_original_payload(engine: Engine) -> None:
     b, _ = registered(engine)
-    permit = b.call("permit", {"kind": "measurement_create", "target_id": None})
+    permit = b.permit("measurement_create")
     source = {**measurement(), "comment": "\n\nПервый\n\n \t\nВторой\n"}
     payload = {"measurement": source, "operation": permit}
     result = b.call("measurementCreate", payload)

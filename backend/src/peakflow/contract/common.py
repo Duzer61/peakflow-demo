@@ -83,10 +83,11 @@ class DateRange(DTO):
 
 
 class OperationPermitRequest(DTO):
-    """Сервер выбирает UUID; клиент указывает тип и цель."""
+    """Клиент указывает тип, цель и аккаунт формы для операций от имени аккаунта."""
 
     kind: OperationKind
     target_id: UUID | None
+    expected_account_id: UUID | None = None
 
 
 class OperationPermit(DTO):

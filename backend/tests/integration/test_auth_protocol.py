@@ -173,7 +173,7 @@ def test_replay_has_no_password_work_budget_or_cookies(
         else:
             target, kind = recovery_grant(b, engine), "flow_complete"
             data = {"new_password": "Synthetic recovered phrase 2026"}
-    data["operation"] = b.call("permit", {"kind": kind, "target_id": target})
+    data["operation"] = b.permit(kind, target)
     work = PasswordWork(engine)
     watch_passwords(monkeypatch, work)
     result, cookies = invoke(b, action, data, target)
@@ -222,7 +222,7 @@ def test_receipt_failure_rolls_back_security_change_but_not_password_reservation
     # До receipt уже изменены credentials/session/notice; откатить нужно
     # весь эффект, сохранив только IP-резерв из отдельной P.
     data = {
-        "operation": b.call("permit", {"kind": "password_change", "target_id": None}),
+        "operation": b.permit("password_change"),
         "current_password": PASSWORD,
         "new_password": "Synthetic rollback phrase 2026",
     }
@@ -322,7 +322,7 @@ class CommitReplyLost:
 
 def test_unknown_commit_does_not_retry_or_issue_another_session(engine: Engine) -> None:
     b, _ = registered(engine)
-    permit = b.call("permit", {"kind": "password_change", "target_id": None})
+    permit = b.permit("password_change")
     data = {
         "operation": permit,
         "current_password": PASSWORD,

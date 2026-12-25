@@ -44,7 +44,10 @@ class AdminBrowser:
     def mutate(
         self, path: str, kind: str, data: Mapping[str, object], method: str = "POST"
     ) -> Response:
-        permit = self.post("/operations/permits", {"kind": kind, "target_id": None})
+        permit = self.post(
+            "/operations/permits",
+            {"kind": kind, "target_id": None, "expected_account_id": self.probe["profile"]["id"]},
+        )
         assert permit.status_code == 200
         return self.request(method, path, {**data, "operation": permit.json()})
 
@@ -60,6 +63,7 @@ class AdminBrowser:
             },
         )
         assert response.status_code == 200
+        self.probe = response.json()
         return response
 
     def overview(self) -> Response:

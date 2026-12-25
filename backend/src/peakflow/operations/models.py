@@ -26,6 +26,22 @@ OperationKind = Literal[
     "session_activity",
 ]
 
+# Эти разрешения нельзя выдать без аккаунта, от имени которого действует интерфейс.
+ACCOUNT_BOUND_KINDS: frozenset[OperationKind] = frozenset(
+    {
+        "measurement_create",
+        "measurement_update",
+        "measurement_delete",
+        "comparison_update",
+        "profile_update",
+        "report_create",
+        "password_change",
+        "account_delete",
+        "logout",
+        "session_activity",
+    }
+)
+
 
 @dataclass(frozen=True)
 class OperationContext:

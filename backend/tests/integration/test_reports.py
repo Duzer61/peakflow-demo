@@ -53,7 +53,7 @@ def request(b: Browser, **changes: Any) -> dict[str, Any]:
     return {
         **parameters(),
         **changes,
-        "operation": b.call("permit", {"kind": "report_create", "target_id": None}),
+        "operation": b.permit("report_create"),
     }
 
 
@@ -878,7 +878,7 @@ def test_profile_mass_assignment_and_re_registration_do_not_grant_right(engine: 
             "name": "A",
             "expected_revision": 1,
             **fields,
-            "operation": b.call("permit", {"kind": "profile_update", "target_id": None}),
+            "operation": b.permit("profile_update"),
         }
         with pytest.raises(ValidationError):
             ProfileUpdate.model_validate(payload)
@@ -957,7 +957,7 @@ def test_http_rejects_permission_injection_and_foreign_session(engine: Engine) -
     for name, value in b.cookies.items():
         client.cookies.set("pf-local-" + name, value)
     headers = {"Origin": "http://127.0.0.1:5173", "X-CSRF-Token": b.csrf}
-    permit = b.call("permit", {"kind": "profile_update", "target_id": None})
+    permit = b.permit("profile_update")
     for changes in (
         {"report_quota_exempt": True},
         {"account_id": str(owner)},

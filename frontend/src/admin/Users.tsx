@@ -2,26 +2,33 @@ import { useEffect, useState, type Dispatch, type FormEvent, type SetStateAction
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import type { AdminAPI, AdminUser, UsersQuery } from "../api/admin";
+import type { ActivityPeriod, AdminAPI, AdminUser, UsersQuery } from "../api/admin";
 import constraints from "../api/constraints.json";
 import { ADMIN_USERS, AdminError, DateTime, Pager } from "./common";
 
 const sortOptions = {
-  created_at: "created", last_login_at: "lastLogin", measurements: "measurements", role: "role",
-} satisfies Record<NonNullable<UsersQuery["sort"]>, string>;
+  created_at: "created", activity_at: "lastActivity", measurements: "measurements",
+  measurements_added: "added", role: "role",
+} satisfies Partial<Record<NonNullable<UsersQuery["sort"]>, string>>;
 
 type UserListQuery = Required<UsersQuery>;
 
 export const initialUsersQuery: UserListQuery = {
   search: "", sort: "created_at", direction: "desc", page: 1, quota_exempt_only: false,
+  period_days: 7,
 };
 
-export function UserStats({ user }: { user: AdminUser }) {
-  const { t } = useTranslation();
+export function UserStats({ user, period }: { user: AdminUser; period?: ActivityPeriod }) {
+  const { t, i18n } = useTranslation();
   return <dl className="admin-user-stats">
     <div><dt>{t("admin.created")}</dt><dd><DateTime value={user.created_at} /></dd></div>
-    <div><dt>{t("admin.lastLogin")}</dt><dd><DateTime value={user.last_login_at} /></dd></div>
-    <div><dt>{t("admin.measurements")}</dt><dd>{user.measurements}</dd></div>
+    <div><dt>{t("admin.lastActivity")}</dt><dd>
+      {user.activity_at ? <DateTime value={user.activity_at} /> : t("admin.noActivityDate")}
+    </dd></div>
+    <div><dt>{t("admin.measurements")}</dt><dd>{user.measurements.toLocaleString(i18n.language)}</dd></div>
+    {period && <div><dt>{t("admin.addedInPeriod", { days: period })}</dt>
+      <dd>{user.measurements_added.toLocaleString(i18n.language)}</dd>
+    </div>}
   </dl>;
 }
 
@@ -100,7 +107,7 @@ export function Users({ api, identity, filters, setFilters }: {
                 </span>}
               </div>
             </div>
-            <UserStats user={user} />
+            <UserStats user={user} period={filters.period_days} />
           </li>)}
         </ul>
         <Pager page={filters.page} hasNext={result.data.has_next}

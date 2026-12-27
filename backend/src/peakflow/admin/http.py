@@ -6,6 +6,7 @@ from uuid import UUID
 from fastapi import Request
 from fastapi.responses import JSONResponse
 
+from peakflow.activity.limits import DEFAULT_PERIOD, ActivityPeriod
 from peakflow.admin.service import AdminService
 from peakflow.api.transport import Transport
 from peakflow.contract import admin as dto
@@ -18,17 +19,25 @@ class AdminHTTP:
         """Сохранить зависимости без SQL."""
         self.transport, self.service = transport, service
 
-    def overview(self, request: Request) -> JSONResponse:
+    def overview(
+        self, request: Request, period_days: ActivityPeriod = DEFAULT_PERIOD
+    ) -> JSONResponse:
         """Прочитать показатели и последний массовый запуск."""
-        return self.transport.respond("adminOverview", request, None, self.service.handle)
+        return self.transport.respond(
+            "adminOverview", request, dto.AdminPeriod(period_days=period_days), self.service.handle
+        )
 
     def users(self, request: Request, body: dto.AdminUsersQuery) -> JSONResponse:
         """Получить страницу по фильтру и порядку."""
         return self.transport.respond("adminUsers", request, body, self.service.handle)
 
-    def user(self, request: Request, account_id: UUID) -> JSONResponse:
+    def user(
+        self, request: Request, account_id: UUID, period_days: ActivityPeriod = DEFAULT_PERIOD
+    ) -> JSONResponse:
         """Прочитать карточку одного аккаунта."""
-        return self.transport.respond("adminUser", request, None, self.service.handle)
+        return self.transport.respond(
+            "adminUser", request, dto.AdminPeriod(period_days=period_days), self.service.handle
+        )
 
     def journal(self, request: Request, body: dto.AdminPage) -> JSONResponse:
         """Получить страницу журнала."""

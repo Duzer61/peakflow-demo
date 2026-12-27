@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
+from peakflow.activity.service import Event, MeasurementActivityKind, record
 from peakflow.auth.access import Access, locked_access, read_access
 from peakflow.calculations.calendar import local_today
 from peakflow.config import POSTGRES_LOCK_TIMEOUT_MS, POSTGRES_STATEMENT_TIMEOUT_MS, load_settings
@@ -25,12 +26,12 @@ from peakflow.operations.models import OperationKind, ReceiptDetails
 from peakflow.operations.repository import OperationRepository
 from peakflow.operations.service import Operations
 
-KINDS: dict[str, OperationKind] = {
+ACTIVITY_KINDS: dict[str, MeasurementActivityKind] = {
     "measurementCreate": "measurement_create",
     "measurementUpdate": "measurement_update",
     "measurementDelete": "measurement_delete",
-    "comparisonApply": "comparison_update",
 }
+KINDS: dict[str, OperationKind] = {**ACTIVITY_KINDS, "comparisonApply": "comparison_update"}
 ACTIONS = {*KINDS, "measurement", "comparison", "comparisonPreview", "today", "overview", "history"}
 
 
@@ -51,7 +52,8 @@ def handle(
     Чтения используют read-only REPEATABLE READ без блокирующей Context.
     Запись сериализует browser→account→measurement через Context; свежие часы
     после locks защищают permit/session от истечения во время ожидания.
-    Неизвестный commit не повторяется автоматически.
+    После подтверждённого commit запись активности имеет отдельную транзакцию.
+    Неизвестный commit и статистика при replay не повторяются автоматически.
     """
     post = action not in {"measurement", "comparison"}
     if post and origin != load_settings().origin:
@@ -89,6 +91,8 @@ def handle(
             snapshot = load(repo, action, data, target, now)
         # Все SQL-чтения закончены: расчёты и сериализация не удерживают RR-транзакцию.
         return read(action, data, target, account, snapshot, now)
+    activity = None
+    undo = None
     with Session(engine) as session, session.begin():
         session.execute(text(f"SET LOCAL lock_timeout='{POSTGRES_LOCK_TIMEOUT_MS}ms'"))
         session.execute(text(f"SET LOCAL statement_timeout='{POSTGRES_STATEMENT_TIMEOUT_MS}ms'"))
@@ -106,6 +110,16 @@ def handle(
             revision = update_comparison(data, ctx, repo)
             resource: UUID = ctx.account_id
         else:
+            if action == "measurementCreate" and data.get("undo_deletion_id") is not None:
+                undo = UUID(str(data["undo_deletion_id"]))
+                removed_at = operations.repo.claim_deletion(ctx.operations(), undo)
+                if removed_at is None:
+                    raise Rejected("operation_unknown")
+                activity = Event(ctx.account_id, "measurement_delete", undo, removed_at)
+            else:
+                activity = Event(
+                    ctx.account_id, ACTIVITY_KINDS[action], UUID(permit.operation_id), ctx.now
+                )
             resource, revision = update_measurement(action, data, target, ctx, repo)
         # Новое явное действие пользователя обновляет idle вместе с эффектом.
         # Replay вернулся выше: потерянный ответ не создаёт второе посещение.
@@ -120,13 +134,16 @@ def handle(
             id=ctx.account_id,
         )
         assert row is not None
-        return operations.receipt(
+        result = operations.receipt(
             ctx.operations(),
             permit,
             ReceiptDetails(
                 resource, revision, row["measurements_revision"], row["comparison_revision"]
             ),
         )
+    if activity is not None:
+        record(engine, activity, cancelled=undo is not None)
+    return result
 
 
 def update_comparison(data: dict[str, Any], ctx: Access, repo: DiaryRepository) -> int:

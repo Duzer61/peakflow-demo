@@ -1,35 +1,33 @@
 import { useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import type { AdminAPI, JournalEntry } from "../api/admin";
+import type { ActivityPeriod, AdminAPI, JournalEntry } from "../api/admin";
 import { AdminError, DateTime, errorCode, MAIL_POLL_MS, Pager } from "./common";
 import { MailComposer } from "./MailComposer";
 import { MailStatus } from "./MailStatus";
 
-const overviewMetrics = ["total", "registrations", "logins", "captcha_successful"] as const;
+const overviewMetrics = ["total", "registrations", "active_users", "captcha_successful"] as const;
 
-export function Overview({ api, identity, accountEmail }: {
-  api: AdminAPI; identity: string; accountEmail: string;
+export function Overview({ api, identity, accountEmail, period }: {
+  api: AdminAPI; identity: string; accountEmail: string; period: ActivityPeriod;
 }) {
   const { t, i18n } = useTranslation();
   const data = useQuery({
-    queryKey: ["admin", identity, "overview"],
-    queryFn: api.overview,
+    queryKey: ["admin", identity, "overview", period],
+    queryFn: () => api.overview(period),
+    placeholderData: keepPreviousData,
     refetchInterval: query => query.state.data?.broadcast?.mail?.pending ? MAIL_POLL_MS : false,
   });
   if (data.isError) return <AdminError error={data.error} retry={() => void data.refetch()} />;
   if (!data.data) return <p role="status">{t("loading")}</p>;
   return <>
-    <dl className="admin-metrics">
-      {overviewMetrics.map(metric => <div key={metric}>
-        <dt>{t(`admin.${metric}`)}</dt><dd>{data.data[metric].toLocaleString(i18n.language)}</dd>
-      </div>)}
-    </dl>
-    {data.data.tracking_started_at && <p className="muted admin-tracking">
-      {t("admin.tracking", { date: new Intl.DateTimeFormat(
-        i18n.language, { dateStyle: "long" },
-      ).format(new Date(data.data.tracking_started_at)) })}
-    </p>}
+    {data.isPlaceholderData ? <p role="status">{t("loading")}</p>
+      : <dl className="admin-metrics">
+        {overviewMetrics.map(metric => <div key={metric}>
+          <dt>{t(`admin.${metric}`, { days: period })}</dt>
+          <dd>{data.data[metric].toLocaleString(i18n.language)}</dd>
+        </div>)}
+      </dl>}
     <Broadcast api={api} identity={identity} accountEmail={accountEmail} latest={data.data.broadcast} />
     <Journal api={api} identity={identity} />
   </>;

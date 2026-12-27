@@ -117,8 +117,10 @@ export function authApi(
     measurement: (id: string, timezone: string) => unwrap(client.GET("/api/v1/measurements/{measurement_id}", {
       params: { path: { measurement_id: id }, query: {timezone} },
     })),
-    createMeasurement: (measurement: Schemas["MeasurementInput"]) => accountMutation("measurement_create", null, operation =>
-      unwrap(client.POST("/api/v1/measurements", { params: { header: headers() }, body: { measurement, operation } }))),
+    createMeasurement: (measurement: Schemas["MeasurementInput"], undo_deletion_id: string | null = null) =>
+      accountMutation("measurement_create", null, operation => unwrap(client.POST("/api/v1/measurements", {
+        params: { header: headers() }, body: { measurement, operation, undo_deletion_id },
+      }))),
     updateMeasurement: (id: string, expected_revision: number, measurement: Schemas["MeasurementInput"]) =>
       accountMutation("measurement_update", id, operation => unwrap(client.PUT("/api/v1/measurements/{measurement_id}", {
         params: { header: headers(), path: { measurement_id: id } }, body: { measurement, expected_revision, operation },

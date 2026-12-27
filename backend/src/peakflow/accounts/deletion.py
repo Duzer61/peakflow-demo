@@ -13,7 +13,8 @@ def delete(q: Queries, owner: UUID, now: datetime) -> None:
     """Под блокировками вызывающего отозвать доступ и сохранить отметку для копий."""
     row = q.one(
         "UPDATE accounts SET deleted_at=:now,purge_due_at=:due,"
-        "security_revision=security_revision+1 WHERE id=:id "
+        "security_revision=security_revision+1,activity_at=NULL,archived_activity_at=NULL "
+        "WHERE id=:id "
         "AND deleted_at IS NULL AND role='user' RETURNING id",
         id=owner,
         now=now,
@@ -21,6 +22,7 @@ def delete(q: Queries, owner: UUID, now: datetime) -> None:
     )
     if row is None:
         raise Rejected("admin_target_protected")
+    q.execute("DELETE FROM activity_events WHERE account_id=:id", id=owner)
     # Отметка коммитится вместе с отзывом доступа и остаётся после физической очистки.
     q.execute(
         "INSERT INTO backup_account_deletions (account_id, deleted_at) VALUES (:id, :now)",

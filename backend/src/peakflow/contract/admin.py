@@ -7,6 +7,7 @@ from uuid import UUID
 from pydantic import AwareDatetime, Field, field_validator, model_validator
 
 from peakflow.accounts.roles import AccountRole
+from peakflow.activity.limits import DEFAULT_PERIOD, ActivityPeriod
 from peakflow.admin.limits import JournalKind
 from peakflow.auth.email import EMAIL_DOMAIN_MAX_ASCII_CHARS, EMAIL_LOCAL_PART_MAX_BYTES
 
@@ -17,7 +18,9 @@ MAIL_SUBJECT_MAX = 200
 MAIL_BODY_MAX = 4000
 CONFIRMED_ADDRESS_MAX = EMAIL_LOCAL_PART_MAX_BYTES + 1 + EMAIL_DOMAIN_MAX_ASCII_CHARS
 MAX_ADMIN_PAGE_NUMBER = 2**31 - 1
-type UserSort = Literal["created_at", "last_login_at", "measurements", "role"]
+type UserSort = Literal[
+    "created_at", "last_login_at", "activity_at", "measurements", "measurements_added", "role"
+]
 type Direction = Literal["asc", "desc"]
 type Address = Annotated[str, Field(min_length=1, max_length=CONFIRMED_ADDRESS_MAX)]
 
@@ -28,7 +31,13 @@ class AdminPage(DTO):
     page: Annotated[int, Field(strict=True, ge=1, le=MAX_ADMIN_PAGE_NUMBER)] = 1
 
 
-class AdminUsersQuery(AdminPage):
+class AdminPeriod(DTO):
+    """Общее окно для административных показателей."""
+
+    period_days: ActivityPeriod = DEFAULT_PERIOD
+
+
+class AdminUsersQuery(AdminPage, AdminPeriod):
     """Поиск по email или UUID, фильтр PDF-права и порядок списка."""
 
     search: Annotated[str, Field(max_length=CONFIRMED_ADDRESS_MAX)] = ""
@@ -38,14 +47,16 @@ class AdminUsersQuery(AdminPage):
 
 
 class AdminUser(DTO):
-    """Единственное поле из дневника - число существующих записей."""
+    """Даты и счётчики аккаунта без содержимого записей."""
 
     id: UUID
     email: DisplayEmail
     email_verified: bool
     created_at: AwareDatetime
     last_login_at: AwareDatetime | None
+    activity_at: AwareDatetime | None
     measurements: int
+    measurements_added: int
     role: AccountRole
 
 
@@ -162,8 +173,11 @@ class AdminJournalEntry(DTO):
 
 
 class AdminUserCard(AdminUser):
-    """PDF-право и последнее письмо для действий по выбранному аккаунту."""
+    """Разбивка активности, PDF-право и последнее письмо."""
 
+    measurements_updated: int
+    measurements_deleted: int
+    reports_ready: int
     report_quota_exempt: bool
     last_mail: AdminJournalEntry | None
 
@@ -180,6 +194,7 @@ class AdminOverview(DTO):
 
     total: int
     registrations: int
+    active_users: int
     logins: int
     tracking_started_at: AwareDatetime | None
     broadcast: AdminJournalEntry | None

@@ -69,6 +69,8 @@ def test_schema_contains_all_lifecycle_groups(db: Connection) -> None:
         "outbox",
         "service_control",
         "captcha_usage",
+        "activity_events",
+        "activity_cleanup",
         "backup_account_deletions",
         "report_requests",
     } <= tables

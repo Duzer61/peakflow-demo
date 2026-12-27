@@ -8,6 +8,7 @@ from uuid import UUID
 from celery import Celery  # type: ignore[import-untyped]
 from sqlalchemy import create_engine
 
+from peakflow.activity.maintenance import cleanup as cleanup_activity
 from peakflow.auth.local import cleanup as cleanup_auth
 from peakflow.config import load_settings
 from peakflow.mail.events import emit
@@ -117,6 +118,7 @@ def main() -> None:
                 if load_settings().deployed:
                     cleanup_auth(engine, now)
                     maintenance_completed()
+                cleanup_activity(engine, now)
             except Exception:
                 # Исключение драйвера/брокера не является безопасным журналом.
                 emit("mail_maintenance_unavailable")

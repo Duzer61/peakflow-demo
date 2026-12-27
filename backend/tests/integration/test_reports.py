@@ -167,6 +167,9 @@ def test_worker_commits_snapshot_before_render_and_publishes_once(
     with engine.connect() as db:
         assert db.scalar(text("SELECT count(*) FROM report_jobs")) == 1
         assert db.scalar(text("SELECT render_generation FROM service_control")) == 1
+        assert db.execute(
+            text("SELECT operation_id, occurred_at FROM activity_events WHERE kind='report_ready'")
+        ).one() == (UUID(accepted["id"]), b.now)
 
 
 def ready_report(engine: Engine, root: Path) -> tuple[Browser, UUID]:
@@ -210,6 +213,9 @@ def test_download_slots_head_range_cleanup_and_open_inode(engine: Engine, tmp_pa
     with engine.connect() as db:
         assert (
             db.scalar(text("SELECT count(*) FROM report_transfers WHERE stopped_at IS NULL")) == 0
+        )
+        assert (
+            db.scalar(text("SELECT count(*) FROM activity_events WHERE kind='report_ready'")) == 1
         )
         assert db.scalar(text("SELECT parameters FROM report_jobs")) is None
         assert db.scalar(text("SELECT count(*) FROM report_snapshots")) == 0
@@ -601,6 +607,9 @@ def test_changed_comments_over_budget_fail_with_actual_count_before_snapshot(
     assert result["comment_codepoints"] == 100506
     with engine.connect() as db:
         assert db.scalar(text("SELECT count(*) FROM report_snapshots")) == 0
+        assert (
+            db.scalar(text("SELECT count(*) FROM activity_events WHERE kind='report_ready'")) == 0
+        )
     with pytest.raises(Rejected, match="report_comments_limit") as error:
         call(b, "reportCreate", request(b, **configuration))
     assert error.value.comment_codepoints == 100506

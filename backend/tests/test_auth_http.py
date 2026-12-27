@@ -90,6 +90,7 @@ def admin_samples() -> dict[str, Any]:
         "AdminOverview": {
             "total": 1,
             "registrations": 1,
+            "active_users": 0,
             "logins": 1,
             "captcha_successful": 0,
             "tracking_started_at": EXPIRY,
@@ -102,7 +103,12 @@ def admin_samples() -> dict[str, Any]:
             "email_verified": True,
             "created_at": EXPIRY,
             "last_login_at": None,
+            "activity_at": None,
             "measurements": 0,
+            "measurements_added": 0,
+            "measurements_updated": 0,
+            "measurements_deleted": 0,
+            "reports_ready": 0,
             "role": "user",
             "report_quota_exempt": False,
             "last_mail": None,
@@ -279,6 +285,7 @@ def request_body(endpoint: Endpoint) -> dict[str, Any] | None:
             },
             "AdminPage": {"page": 1},
             "AdminUsersQuery": {
+                "period_days": 7,
                 "page": 1,
                 "search": "",
                 "sort": "created_at",
@@ -539,8 +546,12 @@ def test_http_dispatches_each_runtime_method_with_its_validated_payload(
         )
     assert response.status_code == endpoint.status
     expected_target = ID if "{" in endpoint.path else None
-    transported = {"timezone": "UTC"} if endpoint.name in {"comparison", "measurement"} else body
-    assert probe.calls == [(engine, endpoint.name, transported or {}, expected_target)]
+    transported = body or {}
+    if endpoint.name in {"comparison", "measurement"}:
+        transported = {"timezone": "UTC"}
+    if endpoint.name in {"adminOverview", "adminUser"}:
+        transported = {"period_days": 7}
+    assert probe.calls == [(engine, endpoint.name, transported, expected_target)]
     assert response.headers["Cache-Control"] == "no-store"
     assert response.headers["Vary"] == "Cookie"
     assert response.headers["X-Content-Type-Options"] == "nosniff"

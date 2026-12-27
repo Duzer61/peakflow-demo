@@ -4,6 +4,7 @@ import type { components } from "./schema";
 
 type Schemas = components["schemas"];
 export type AdminRole = Schemas["AdminRole"];
+export type ActivityPeriod = Schemas["ActivityPeriod"];
 export type AdminUser = Schemas["AdminUser"];
 export type UserCard = Schemas["AdminUserCard"];
 export type UsersQuery = Schemas["AdminUsersQuery"];
@@ -18,12 +19,14 @@ export function adminApi(csrf: () => string) {
   const header = () => ({ "X-CSRF-Token": csrf() });
   const target = (account_id: string) => ({ header: header(), path: { account_id } });
   return {
-    overview: () => unwrap(client.GET("/api/v1/admin/overview")),
+    overview: (period_days: ActivityPeriod) => unwrap(client.GET("/api/v1/admin/overview", {
+      params: { query: { period_days } },
+    })),
     users: (body: UsersQuery) => unwrap(client.POST("/api/v1/admin/users", {
       params: { header: header() }, body,
     })),
-    user: (account_id: string) => unwrap(client.GET("/api/v1/admin/users/{account_id}", {
-      params: { path: { account_id } },
+    user: (account_id: string, period_days: ActivityPeriod) => unwrap(client.GET("/api/v1/admin/users/{account_id}", {
+      params: { path: { account_id }, query: { period_days } },
     })),
     journal: (page: number) => unwrap(client.POST("/api/v1/admin/journal", {
       params: { header: header() }, body: { page },

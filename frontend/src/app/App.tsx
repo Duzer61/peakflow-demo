@@ -510,7 +510,8 @@ function Shell() {
               <button className="text-button" disabled={disabled} onClick={showDiary}>{t("diary")}</button>
               <button className="text-button" disabled={disabled} onClick={showProfile}>{t("profile")}</button>
               {session.data?.admin_role && <Link to={ADMIN_ROOT} className="text-button admin-header-link"
-                onClick={event => { if (!choose("welcome")) event.preventDefault(); }}>
+                aria-disabled={disabled || reauth}
+                onClick={event => { if (disabled || !choose("welcome")) event.preventDefault(); }}>
                 {t("admin.title")}
               </Link>}
               <button

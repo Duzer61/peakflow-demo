@@ -1,22 +1,23 @@
 """Снимки показателей, карточек и журнала в транзакции проверенного доступа."""
 
-from datetime import datetime, timedelta
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import RowMapping
 
+from peakflow.activity.limits import DEFAULT_PERIOD, ActivityPeriod, window_start
 from peakflow.admin.limits import JOURNAL_TTL
 from peakflow.contract.admin import AdminUsersQuery
 from peakflow.db.queries import Queries
 from peakflow.errors import Rejected
 
-RECENT_WINDOW = timedelta(hours=168)
 # Страницы API ограничивают размер ответов, дополнительная строка проверяет продолжение.
 PAGE_SIZE = 25
 USER_FIELDS = (
-    "a.id,a.email,true AS email_verified,a.created_at,a.last_login_at,a.role,"
+    "a.id,a.email,true AS email_verified,a.created_at,a.last_login_at,a.activity_at,a.role,"
     "(SELECT count(*) FROM measurements m WHERE m.account_id=a.id) AS measurements"
 )
+EVENT_WINDOW = "NOT cancelled AND occurred_at BETWEEN :start AND :now"
 # Порядок следует уровню доступа и одинаков во всех локалях.
 ROLE_ORDER = "array_position(ARRAY['user','admin','owner'],a.role)"
 MAIL_COUNTS = ("total", "pending", "accepted", "failed", "unknown", "skipped")
@@ -26,8 +27,10 @@ JOURNAL_FIELDS = (
 )
 
 
-def account_card(q: Queries, identity: UUID, now: datetime) -> dict[str, object]:
-    """Вернуть живую карточку, читая из дневника только SQL count."""
+def account_card(
+    q: Queries, identity: UUID, now: datetime, period: ActivityPeriod
+) -> dict[str, object]:
+    """Вернуть живую карточку и агрегаты выбранного окна."""
     row = q.one(
         f"SELECT {USER_FIELDS},a.report_quota_exempt FROM accounts a "
         "WHERE a.id=:id AND a.deleted_at IS NULL",
@@ -35,6 +38,17 @@ def account_card(q: Queries, identity: UUID, now: datetime) -> dict[str, object]
     )
     if row is None:
         raise Rejected("resource_not_found")
+    activity = q.one(
+        "SELECT count(*) FILTER (WHERE kind='measurement_create') AS measurements_added,"
+        "count(*) FILTER (WHERE kind='measurement_update') AS measurements_updated,"
+        "count(*) FILTER (WHERE kind='measurement_delete') AS measurements_deleted,"
+        "count(*) FILTER (WHERE kind='report_ready') AS reports_ready "
+        f"FROM activity_events WHERE account_id=:id AND {EVENT_WINDOW}",
+        id=identity,
+        start=window_start(now, period),
+        now=now,
+    )
+    assert activity is not None
     latest = q.one(
         f"SELECT {JOURNAL_FIELDS} FROM admin_journal "
         "WHERE kind='single_mail' AND target_id=:id AND occurred_at>:cutoff "
@@ -42,7 +56,7 @@ def account_card(q: Queries, identity: UUID, now: datetime) -> dict[str, object]
         id=identity,
         cutoff=now - JOURNAL_TTL,
     )
-    return {**row, "last_mail": journal_entry(latest) if latest else None}
+    return {**row, **activity, "last_mail": journal_entry(latest) if latest else None}
 
 
 def search_id(value: str) -> UUID | None:
@@ -54,12 +68,14 @@ def search_id(value: str) -> UUID | None:
     return identity if str(identity) == value.lower() else None
 
 
-def users(q: Queries, query: AdminUsersQuery) -> dict[str, object]:
-    """Применить поиск и фильтр права до разбиения на страницы."""
+def users(q: Queries, query: AdminUsersQuery, now: datetime) -> dict[str, object]:
+    """Применить поиск, фильтр и порядок по счётчикам до разбиения на страницы."""
     search = query.search.strip()
     order = ROLE_ORDER if query.sort == "role" else query.sort
     rows = q.rows(
-        f"SELECT {USER_FIELDS} FROM accounts a WHERE a.deleted_at IS NULL "
+        f"SELECT {USER_FIELDS}, (SELECT count(*) FROM activity_events "
+        f"WHERE account_id=a.id AND kind='measurement_create' AND {EVENT_WINDOW}) "
+        "AS measurements_added FROM accounts a WHERE a.deleted_at IS NULL "
         "AND (:search='' OR strpos(a.email_key,:search)>0 OR a.id=:id) "
         "AND (NOT :quota_exempt_only OR a.report_quota_exempt) "
         f"ORDER BY {order} {query.direction} NULLS LAST,a.id "
@@ -67,6 +83,8 @@ def users(q: Queries, query: AdminUsersQuery) -> dict[str, object]:
         search=search.casefold(),
         id=search_id(search),
         quota_exempt_only=query.quota_exempt_only,
+        start=window_start(now, query.period_days),
+        now=now,
         limit=PAGE_SIZE + 1,
         offset=(query.page - 1) * PAGE_SIZE,
     )
@@ -95,15 +113,18 @@ def journal(q: Queries, now: datetime, page: int) -> dict[str, object]:
     }
 
 
-def overview(q: Queries, now: datetime) -> dict[str, object]:
-    """Считать аккаунты, а не события входа, в общем read-only снимке."""
-    start = now - RECENT_WINDOW
+def overview(q: Queries, now: datetime, period: ActivityPeriod) -> dict[str, object]:
+    """Считать живые аккаунты и сохранить прежние поля семидневных входов."""
+    login_start = window_start(now, DEFAULT_PERIOD)
     totals = q.one(
         "SELECT count(*) AS total, "
         "count(*) FILTER (WHERE created_at BETWEEN :start AND :now) AS registrations, "
-        "count(*) FILTER (WHERE last_login_at BETWEEN :start AND :now) AS logins "
-        "FROM accounts WHERE deleted_at IS NULL",
-        start=start,
+        "count(*) FILTER (WHERE last_login_at BETWEEN :login_start AND :now) AS logins, "
+        "count(*) FILTER (WHERE EXISTS (SELECT 1 FROM activity_events "
+        f"WHERE account_id=a.id AND {EVENT_WINDOW})) AS active_users "
+        "FROM accounts a WHERE deleted_at IS NULL",
+        start=window_start(now, period),
+        login_start=login_start,
         now=now,
     )
     settings = q.one("SELECT login_tracking_started_at FROM admin_settings")
@@ -119,7 +140,7 @@ def overview(q: Queries, now: datetime) -> dict[str, object]:
     assert captcha is not None
     return {
         **totals,
-        "tracking_started_at": tracking_started if tracking_started > start else None,
+        "tracking_started_at": tracking_started if tracking_started > login_start else None,
         "broadcast": journal_entry(broadcast) if broadcast else None,
         "captcha_successful": captcha["successful"],
     }

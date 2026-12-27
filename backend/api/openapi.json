@@ -27,6 +27,15 @@
         ],
         "type": "string"
       },
+      "ActivityPeriod": {
+        "description": "Разрешённые API периоды в сутках по серверному времени.",
+        "enum": [
+          7,
+          30
+        ],
+        "title": "ActivityPeriod",
+        "type": "integer"
+      },
       "Address": {
         "maxLength": 318,
         "minLength": 1,
@@ -421,6 +430,10 @@
         "additionalProperties": false,
         "description": "Показатели живых аккаунтов и последнее состояние массовой рассылки.",
         "properties": {
+          "active_users": {
+            "title": "Active Users",
+            "type": "integer"
+          },
           "broadcast": {
             "anyOf": [
               {
@@ -463,6 +476,7 @@
         "required": [
           "total",
           "registrations",
+          "active_users",
           "logins",
           "tracking_started_at",
           "broadcast",
@@ -541,8 +555,20 @@
       },
       "AdminUser": {
         "additionalProperties": false,
-        "description": "Единственное поле из дневника - число существующих записей.",
+        "description": "Даты и счётчики аккаунта без содержимого записей.",
         "properties": {
+          "activity_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activity At"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -576,6 +602,10 @@
             "title": "Measurements",
             "type": "integer"
           },
+          "measurements_added": {
+            "title": "Measurements Added",
+            "type": "integer"
+          },
           "role": {
             "$ref": "#/components/schemas/AccountRole"
           }
@@ -586,7 +616,9 @@
           "email_verified",
           "created_at",
           "last_login_at",
+          "activity_at",
           "measurements",
+          "measurements_added",
           "role"
         ],
         "title": "AdminUser",
@@ -594,8 +626,20 @@
       },
       "AdminUserCard": {
         "additionalProperties": false,
-        "description": "PDF-право и последнее письмо для действий по выбранному аккаунту.",
+        "description": "Разбивка активности, PDF-право и последнее письмо.",
         "properties": {
+          "activity_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activity At"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -639,9 +683,25 @@
             "title": "Measurements",
             "type": "integer"
           },
+          "measurements_added": {
+            "title": "Measurements Added",
+            "type": "integer"
+          },
+          "measurements_deleted": {
+            "title": "Measurements Deleted",
+            "type": "integer"
+          },
+          "measurements_updated": {
+            "title": "Measurements Updated",
+            "type": "integer"
+          },
           "report_quota_exempt": {
             "title": "Report Quota Exempt",
             "type": "boolean"
+          },
+          "reports_ready": {
+            "title": "Reports Ready",
+            "type": "integer"
           },
           "role": {
             "$ref": "#/components/schemas/AccountRole"
@@ -653,8 +713,13 @@
           "email_verified",
           "created_at",
           "last_login_at",
+          "activity_at",
           "measurements",
+          "measurements_added",
           "role",
+          "measurements_updated",
+          "measurements_deleted",
+          "reports_ready",
           "report_quota_exempt",
           "last_mail"
         ],
@@ -698,6 +763,10 @@
             "minimum": 1,
             "title": "Page",
             "type": "integer"
+          },
+          "period_days": {
+            "$ref": "#/components/schemas/ActivityPeriod",
+            "default": 7
           },
           "quota_exempt_only": {
             "default": false,
@@ -1801,6 +1870,19 @@
           },
           "operation": {
             "$ref": "#/components/schemas/OperationPermit"
+          },
+          "undo_deletion_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Undo Deletion Id"
           }
         },
         "required": [
@@ -3269,7 +3351,9 @@
         "enum": [
           "created_at",
           "last_login_at",
+          "activity_at",
           "measurements",
+          "measurements_added",
           "role"
         ],
         "type": "string"
@@ -5169,7 +5253,17 @@
       "get": {
         "description": "Реализован в локальном runtime.",
         "operationId": "adminOverview",
-        "parameters": [],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "period_days",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ActivityPeriod",
+              "default": 7
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -5849,6 +5943,15 @@
             "schema": {
               "format": "uuid",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "period_days",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ActivityPeriod",
+              "default": 7
             }
           }
         ],

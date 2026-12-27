@@ -14,8 +14,8 @@ from test_auth import PASSWORD, Browser, code
 from test_auth import engine as engine
 
 from peakflow.accounts.report_permission import set_report_quota_exempt
+from peakflow.activity.service import Event, record
 from peakflow.admin.owner import change_owner, run_command
-from peakflow.admin.read import RECENT_WINDOW
 from peakflow.app import create_app
 from peakflow.auth.passwords import password_hash
 from peakflow.auth.service import AuthService
@@ -136,11 +136,11 @@ def test_overview_window_search_order_and_diary_privacy(
         db.execute(text("UPDATE accounts SET created_at=:now"), {"now": now})
         db.execute(
             text("UPDATE accounts SET created_at=:boundary,last_login_at=:boundary WHERE id=:id"),
-            {"boundary": now - RECENT_WINDOW, "id": middle},
+            {"boundary": now - timedelta(days=7), "id": middle},
         )
         db.execute(
             text("UPDATE accounts SET created_at=:old WHERE id=:id"),
-            {"old": now - RECENT_WINDOW - timedelta(microseconds=1), "id": older},
+            {"old": now - timedelta(days=7, microseconds=1), "id": older},
         )
         db.execute(
             text("UPDATE accounts SET deleted_at=:now WHERE id=:id"), {"now": now, "id": deleted}
@@ -173,7 +173,9 @@ def test_overview_window_search_order_and_diary_privacy(
             "email_verified",
             "created_at",
             "last_login_at",
+            "activity_at",
             "measurements",
+            "measurements_added",
             "role",
         }
         assert "synthetic private marker" not in result.text
@@ -372,3 +374,123 @@ def test_competing_delete_and_promotion_serialize(engine: Engine) -> None:
             text("SELECT role,deleted_at FROM accounts WHERE id=:id"), {"id": target}
         ).one()
         assert (row.role == "admin") == (row.deleted_at is None)
+
+
+def test_activity_windows_and_period_validation(
+    engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = datetime.now(UTC)
+    monkeypatch.setattr("peakflow.api.bootstrap.utc_now", lambda: now)
+    browser, boss = owner(engine)
+    users = [seed(engine, f"activity-{index}@example.invalid") for index in range(5)]
+    for event in (
+        Event(users[0], "measurement_create", uuid4(), now - timedelta(days=7)),
+        Event(users[1], "measurement_update", uuid4(), now - timedelta(days=7)),
+        Event(users[2], "measurement_delete", uuid4(), now - timedelta(days=7)),
+        Event(users[3], "report_ready", uuid4(), now - timedelta(days=7)),
+    ):
+        record(engine, event)
+    record(engine, Event(users[0], "measurement_create", uuid4(), now - timedelta(days=30)))
+    record(engine, Event(users[1], "measurement_update", uuid4(), now))
+    record(
+        engine,
+        Event(users[4], "report_ready", uuid4(), now - timedelta(days=30, microseconds=1)),
+    )
+    undone = Event(users[4], "measurement_delete", uuid4(), now)
+    record(engine, undone)
+    record(engine, undone, cancelled=True)
+    with engine.begin() as db:
+        db.execute(
+            text("UPDATE accounts SET created_at=:now WHERE id<>:boss"),
+            {"now": now - timedelta(days=30), "boss": boss},
+        )
+        db.execute(
+            text("UPDATE accounts SET created_at=:now WHERE id=:boss"),
+            {
+                "now": now,
+                "boss": boss,
+            },
+        )
+    for days, registrations, added in ((7, 1, 1), (30, 6, 2)):
+        params = {"period_days": days}
+        overview = browser.client.get(API + "/admin/overview", params=params).json()
+        listing = browser.post("/admin/users", {**params, "search": str(users[0])}).json()
+        card = browser.client.get(f"{API}/admin/users/{users[0]}", params=params).json()
+        assert overview["active_users"] == 4
+        assert overview["registrations"] == registrations
+        assert listing["users"][0]["measurements_added"] == card["measurements_added"] == added
+        assert (
+            card["measurements_updated"]
+            == card["measurements_deleted"]
+            == card["reports_ready"]
+            == 0
+        )
+        oldest = browser.client.get(f"{API}/admin/users/{users[4]}", params=params).json()
+        assert oldest["reports_ready"] == oldest["measurements_deleted"] == 0
+        assert datetime.fromisoformat(oldest["activity_at"]) == now - timedelta(
+            days=30, microseconds=1
+        )
+    assert browser.overview().json()["registrations"] == 1
+    assert browser.client.get(f"{API}/admin/users/{boss}").json()["activity_at"] is None
+    assert browser.client.get(API + "/admin/overview?period_days=8").status_code == 422
+    assert browser.client.get(f"{API}/admin/users/{boss}?period_days=8").status_code == 422
+    assert browser.post("/admin/users", {"period_days": 8}).status_code == 422
+    ordinary = AdminBrowser(engine)
+    ordinary.login("activity-0@example.invalid")
+    assert ordinary.client.get(API + "/admin/overview?period_days=30").status_code == 403
+    assert ordinary.client.get(f"{API}/admin/users/{users[0]}?period_days=30").status_code == 403
+    assert ordinary.post("/admin/users", {"period_days": 30}).status_code == 403
+
+
+def test_activity_order_is_stable_through_pagination(engine: Engine) -> None:
+    browser, _ = owner(engine)
+    now = datetime.now(UTC)
+    identities = [UUID(int=index) for index in range(1, 31)]
+    with engine.begin() as db:
+        db.execute(
+            text("""
+                INSERT INTO accounts
+                    (id,email,email_key,password_hash,created_at,report_quota_exempt)
+                VALUES (:id,:email,:email,'synthetic-not-a-password-hash',:created,:exempt)
+            """),
+            [
+                {
+                    "id": identity,
+                    "email": f"ordered-{index}@example.invalid",
+                    "created": now - timedelta(hours=30 - index),
+                    "exempt": index != 1,
+                }
+                for index, identity in enumerate(identities, 1)
+            ],
+        )
+    first, second, third = identities[1:4]
+    for identity, at in (
+        (first, now - timedelta(days=1)),
+        (second, now - timedelta(days=2)),
+        (third, now - timedelta(days=2)),
+        (third, now - timedelta(days=3)),
+    ):
+        record(engine, Event(identity, "measurement_create", uuid4(), at))
+    rest = identities[4:]
+    for sort, direction, expected in (
+        ("activity_at", "asc", [second, third, first, *rest]),
+        ("activity_at", "desc", [first, second, third, *rest]),
+        ("measurements_added", "asc", [*rest, first, second, third]),
+        ("measurements_added", "desc", [third, first, second, *rest]),
+        ("created_at", "desc", list(reversed(identities[1:]))),
+    ):
+        ids: list[str] = []
+        for page in (1, 2):
+            result = browser.post(
+                "/admin/users",
+                {
+                    "search": "ORDERED-",
+                    "sort": sort,
+                    "direction": direction,
+                    "quota_exempt_only": True,
+                    "page": page,
+                },
+            ).json()
+            assert result["has_next"] is (page == 1)
+            ids.extend(row["id"] for row in result["users"])
+        assert ids == [str(identity) for identity in expected]

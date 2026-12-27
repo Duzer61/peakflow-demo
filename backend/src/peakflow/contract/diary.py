@@ -76,11 +76,13 @@ class MeasurementCreate(Mutation):
     """Создание и RAM-восстановление используют один контракт с новым ID."""
 
     measurement: MeasurementInput
+    undo_deletion_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
-class MeasurementUpdate(MeasurementCreate):
+class MeasurementUpdate(Mutation):
     """Редактирование проверяет ревизию открытой формы."""
 
+    measurement: MeasurementInput
     expected_revision: Revision
 
 

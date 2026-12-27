@@ -18,6 +18,8 @@ from sqlalchemy import Engine, RowMapping
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
+from peakflow.activity.service import Event as ActivityEvent
+from peakflow.activity.service import record
 from peakflow.contract.reports import ReportParameters
 from peakflow.db.queries import SERVICE_CONTROL_ID, Queries
 from peakflow.errors import Rejected
@@ -307,6 +309,7 @@ class Worker:
                 id=job["id"],
                 now=now,
             )
+        record(self.engine, ActivityEvent(job["account_id"], "report_ready", job["id"], now))
 
     def run(self, identity: UUID) -> None:
         """Владеть flock от захвата до финализации. Повторы решает PostgreSQL."""

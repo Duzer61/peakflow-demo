@@ -1,6 +1,7 @@
 """SQL подтверждений в переданной Session; собственного commit нет."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta
+from uuid import UUID
 
 from sqlalchemy import RowMapping
 from sqlalchemy.orm import Session
@@ -36,6 +37,21 @@ class OperationRepository:
             id=identity,
             now=ctx.now,
         )
+
+    def claim_deletion(self, ctx: OperationContext, identity: UUID) -> datetime | None:
+        """Связать одну отмену с живым подтверждением того же браузера и аккаунта."""
+        row = self.queries.one(
+            "UPDATE operation_receipts SET deletion_undone=true "
+            "WHERE browser_id=:browser AND operation_id=:id AND account_id=:owner "
+            "AND kind='measurement_delete' AND cleanup_at>:now AND NOT deletion_undone "
+            "RETURNING committed_at",
+            browser=ctx.browser_id,
+            id=identity,
+            owner=ctx.account_id,
+            now=ctx.now,
+        )
+        committed: datetime | None = row["committed_at"] if row else None
+        return committed
 
     def save(self, ctx: OperationContext, permit: Permit, details: ReceiptDetails) -> None:
         """Записать фактического владельца после эффекта; commit остаётся у сценария."""

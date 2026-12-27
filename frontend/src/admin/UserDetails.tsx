@@ -1,8 +1,8 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import type { AdminAPI, AdminRole, JournalEntry, UserCard } from "../api/admin";
+import type { ActivityPeriod, AdminAPI, AdminRole, JournalEntry, UserCard } from "../api/admin";
 import { Modal } from "../diary/Modal";
 import "../diary/diary.css";
 import { ADMIN_USERS, AdminError, MAIL_POLL_MS, useAdminChanges } from "./common";
@@ -11,26 +11,37 @@ import { MailStatus } from "./MailStatus";
 import { UserStats } from "./Users";
 
 type ProtectedAction = "grantAdmin" | "revokeAdmin" | "delete";
+const COPY_FEEDBACK_MS = 2_000;
+const activityMetrics = {
+  measurements_added: "added",
+  measurements_updated: "updated",
+  measurements_deleted: "removed",
+  reports_ready: "reportsReady",
+} as const;
 
-export function UserDetails({ api, identity, role, target }: {
-  api: AdminAPI; identity: string; role: AdminRole; target: string;
+export function UserDetails({ api, identity, role, target, period }: {
+  api: AdminAPI; identity: string; role: AdminRole; target: string; period: ActivityPeriod;
 }) {
   const { t } = useTranslation();
   const result = useQuery({
-    queryKey: ["admin", identity, "user", target],
-    queryFn: () => api.user(target),
+    queryKey: ["admin", identity, "user", target, period],
+    queryFn: () => api.user(target, period),
+    placeholderData: keepPreviousData,
     refetchInterval: query => query.state.data?.last_mail?.mail?.pending ? MAIL_POLL_MS : false,
   });
   return <>
     <Link className="admin-back" to={ADMIN_USERS}>{t("admin.allUsers")}</Link>
     {result.isError ? <AdminError error={result.error} retry={() => void result.refetch()} />
-      : result.data ? <Card api={api} role={role} user={result.data} />
+      : result.data ? <Card api={api} role={role} user={result.data}
+        period={period} loadingActivity={result.isPlaceholderData} />
       : <p role="status">{t("loading")}</p>}
   </>;
 }
 
-function Card({ api, role, user }: { api: AdminAPI; role: AdminRole; user: UserCard }) {
-  const { t } = useTranslation();
+function Card({ api, role, user, period, loadingActivity }: {
+  api: AdminAPI; role: AdminRole; user: UserCard; period: ActivityPeriod; loadingActivity: boolean;
+}) {
+  const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const { changed, checkAccess } = useAdminChanges();
   const [error, setError] = useState<unknown>(null);
@@ -74,32 +85,46 @@ function Card({ api, role, user }: { api: AdminAPI; role: AdminRole; user: UserC
   }
 
   return <>
-    <div className="admin-card-heading">
-      <h3>{user.email}</h3>
-      <span className="admin-badge">{t(user.email_verified ? "admin.confirmed" : "admin.unconfirmed")}</span>
-    </div>
-    <dl className="admin-ids">
-      <div><dt>ID</dt><dd><code>{user.id}</code></dd></div>
-      <div><dt>{t("admin.role")}</dt><dd>{t(`admin.roles.${user.role}`)}</dd></div>
-      <div><dt>{t("admin.pdfQuota")}</dt><dd>{t(user.report_quota_exempt ? "admin.yes" : "admin.no")}</dd></div>
-    </dl>
-    <UserStats user={user} />
-    <div className="admin-actions">
-      <button type="button" disabled={quotaBusy} onClick={() => void quota()}>
-        {t(user.report_quota_exempt ? "admin.revokeQuota" : "admin.grantQuota")}
-      </button>
-      {role === "owner" && user.role !== "owner" && <button type="button"
-        onClick={event => setAction({
-          kind: user.role === "admin" ? "revokeAdmin" : "grantAdmin",
-          target: user,
-          opener: event.currentTarget,
-        })}>
-        {t(user.role === "admin" ? "admin.revokeAdmin" : "admin.grantAdmin")}
-      </button>}
-      {user.role === "user" && <button className="admin-danger" type="button"
-        onClick={event => setAction({ kind: "delete", target: user, opener: event.currentTarget })}>{t("admin.delete")}</button>}
-    </div>
-    {error !== null && <AdminError error={error} />}
+    <header className="admin-card-overview">
+      <div className="admin-card-heading">
+        <h3>{user.email}</h3>
+        <span className="admin-badge">{t(user.email_verified ? "admin.confirmed" : "admin.unconfirmed")}</span>
+      </div>
+      <UserStats user={user} />
+    </header>
+    <section className="admin-activity" aria-labelledby="admin-user-activity">
+      <h4 id="admin-user-activity">{t("admin.activitySummary", { days: period })}</h4>
+      {loadingActivity ? <p role="status">{t("loading")}</p> : <dl className="admin-user-stats">
+        {Object.entries(activityMetrics).map(([metric, label]) => <div key={metric}>
+          <dt>{t(`admin.${label}`)}</dt>
+          <dd>{user[metric as keyof typeof activityMetrics].toLocaleString(i18n.language)}</dd>
+        </div>)}
+      </dl>}
+    </section>
+    <section className="admin-section" aria-labelledby="admin-account-management">
+      <h4 id="admin-account-management">{t("admin.accountManagement")}</h4>
+      <dl className="admin-ids admin-account-meta">
+        <div><dt>{t("admin.role")}</dt><dd>{t(`admin.roles.${user.role}`)}</dd></div>
+        <div><dt>{t("admin.pdfQuota")}</dt><dd>{t(user.report_quota_exempt ? "admin.yes" : "admin.no")}</dd></div>
+        <AccountId value={user.id} />
+      </dl>
+      <div className="admin-actions">
+        <button type="button" disabled={quotaBusy} onClick={() => void quota()}>
+          {t(user.report_quota_exempt ? "admin.revokeQuota" : "admin.grantQuota")}
+        </button>
+        {role === "owner" && user.role !== "owner" && <button type="button"
+          onClick={event => setAction({
+            kind: user.role === "admin" ? "revokeAdmin" : "grantAdmin",
+            target: user,
+            opener: event.currentTarget,
+          })}>
+          {t(user.role === "admin" ? "admin.revokeAdmin" : "admin.grantAdmin")}
+        </button>}
+        {user.role === "user" && <button className="admin-danger" type="button"
+          onClick={event => setAction({ kind: "delete", target: user, opener: event.currentTarget })}>{t("admin.delete")}</button>}
+      </div>
+      {error !== null && <AdminError error={error} />}
+    </section>
     <section className="admin-section" aria-labelledby="admin-single">
       <h3 id="admin-single">{t("admin.singleMail")}</h3>
       {lastMail && <div className="admin-result">
@@ -120,6 +145,45 @@ function Card({ api, role, user }: { api: AdminAPI; role: AdminRole; user: UserC
         } else closeAction();
       }} />}
   </>;
+}
+
+function AccountId({ value }: { value: string }) {
+  const { t } = useTranslation();
+  const [feedback, setFeedback] = useState<{ message: "idCopied" | "idCopyFailed" } | null>(null);
+
+  useEffect(() => {
+    if (feedback?.message !== "idCopied") return;
+    const timeout = window.setTimeout(() => setFeedback(null), COPY_FEEDBACK_MS);
+    return () => window.clearTimeout(timeout);
+  }, [feedback]);
+
+  async function copy() {
+    setFeedback(null);
+    try {
+      await navigator.clipboard.writeText(value);
+      setFeedback({ message: "idCopied" });
+    } catch {
+      setFeedback({ message: "idCopyFailed" });
+    }
+  }
+
+  return <div className="admin-account-id">
+    <dt>ID</dt>
+    <dd>
+      <div className="admin-account-id-value">
+        <code>{value}</code>
+        <span className="admin-copy-control">
+          <button className="admin-copy-id" type="button" aria-label={t("admin.copyId")}
+            title={t("admin.copyId")} onClick={() => void copy()} />
+          <span className="admin-copy-feedback" role="status">
+            {feedback?.message === "idCopied" && t("admin.idCopied")}
+          </span>
+        </span>
+      </div>
+      {feedback?.message === "idCopyFailed" &&
+        <span className="admin-copy-error" role="alert">{t("admin.idCopyFailed")}</span>}
+    </dd>
+  </div>;
 }
 
 function ConfirmAccount({ api, action, user, close, done }: {

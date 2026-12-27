@@ -34,7 +34,9 @@ def test_admin_can_confirm_exact_displayed_idn_target() -> None:
         email_verified=True,
         created_at=datetime(2026, 11, 16, tzinfo=UTC),
         last_login_at=None,
+        activity_at=None,
         measurements=0,
+        measurements_added=0,
     )
     assert card.model_dump(mode="json")["email"] == "User@пример.invalid"
     assert target_account(q, identity, "User@пример.invalid") == target

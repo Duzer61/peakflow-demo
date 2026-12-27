@@ -21,6 +21,7 @@ type Form = {
   initial: MeasurementInput;
   id?: string | undefined;
   revision?: number | undefined;
+  undoDeletionId?: string;
   key: number;
 };
 type Conflict = {
@@ -70,7 +71,7 @@ export function Diary({ api, identity, profileName, disabled, active, execute, e
   const [conflict, setConflict] = useState<Conflict | null>(null);
   const [message, setMessage] = useState("");
   const [localError, setLocalError] = useState("");
-  const [undo, setUndo] = useState<Measurement | null>(null);
+  const [undo, setUndo] = useState<{ measurement: Measurement; deletionId: string } | null>(null);
   const [remaining, setRemaining] = useState(0);
   const hovering = useRef(false), focusing = useRef(false);
   const [paused, setPaused] = useState(false);
@@ -286,7 +287,9 @@ export function Diary({ api, identity, profileName, disabled, active, execute, e
       return false;
     return act(async () => {
       try {
-        return opened.id ? await api.updateMeasurement(opened.id, opened.revision!, { ...value, timezone: zone }) : await api.createMeasurement({ ...value, timezone: zone });
+        return opened.id
+          ? await api.updateMeasurement(opened.id, opened.revision!, { ...value, timezone: zone })
+          : await api.createMeasurement({ ...value, timezone: zone }, opened.undoDeletionId);
       }
       catch (error) {
         if (error instanceof ApiError && error.code === "measurement_revision_conflict" && opened.id) {
@@ -304,7 +307,35 @@ export function Diary({ api, identity, profileName, disabled, active, execute, e
   }
   function remove(entry: Entry) {
     const raw = entry.measurement;
-    void act(() => api.deleteMeasurement(raw.id, raw.revision), () => { setRemaining(10000); setUndo(raw); setMessage("d.deleted"); void reload(); });
+    let deletionId: string;
+    void act(async () => {
+      try {
+        const result = await api.deleteMeasurement(raw.id, raw.revision);
+        deletionId = result.operation_id;
+      }
+      catch (error) {
+        if (error instanceof UnknownOperation) deletionId = error.operation.operation_id;
+        throw error;
+      }
+    }, () => {
+      setRemaining(10000);
+      setUndo({ measurement: raw, deletionId });
+      setMessage("d.deleted");
+      void reload();
+    });
+  }
+  function restore() {
+    if (!undo) return;
+    const { date, period, pef, comment, symptoms } = undo.measurement;
+    const opened = {
+      initial: { date, period, pef, comment, symptoms, timezone: zone },
+      undoDeletionId: undo.deletionId,
+      key: ++formCounter.current,
+    };
+    setUndo(null);
+    setForm(opened);
+    setConflict(null);
+    void save(opened.initial, opened);
   }
   function renderEntry(entry: Entry | null | undefined, period: "am" | "pm", day?: string, expanded = false) {
     const comparison = entry?.comparison;
@@ -419,8 +450,8 @@ export function Diary({ api, identity, profileName, disabled, active, execute, e
       focusing.current = false;
       setPaused(hovering.current);
     } }}>
-   <p>{t("d.deleted")} · {formatDate(undo.date)} · {t(`d.${undo.period}`)}</p>
-   <button disabled={disabled} onClick={() => { const raw = undo; setUndo(null); const opened = { initial: { date: raw.date, period: raw.period, pef: raw.pef, comment: raw.comment, symptoms: raw.symptoms, timezone: zone }, key: ++formCounter.current }; setForm(opened); setConflict(null); void save(opened.initial, opened); }}>{t("d.undo")}</button>
+   <p>{t("d.deleted")} · {formatDate(undo.measurement.date)} · {t(`d.${undo.measurement.period}`)}</p>
+   <button disabled={disabled} onClick={restore}>{t("d.undo")}</button>
    <small>{paused ? t("d.paused") : t("d.seconds", { seconds: Math.ceil(remaining / 1000) })}</small></div>}
   <section className="period-section"><div className="diary-heading"><h3>{t("d.selected")}</h3>
     <span className="refresh-actions"><button className="text-button refresh-button" disabled={disabled || reading || !range} onClick={() => void reload(true)}>{t(refreshStatus==="d.refreshing"?"d.refreshing":"d.refresh")}</button><RefreshHelp/></span></div>

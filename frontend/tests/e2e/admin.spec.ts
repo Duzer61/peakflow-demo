@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { adminEn, adminRu } from "../../src/admin/translations";
 
 const broadcastPhrase = "ОТПРАВИТЬ ВСЕМ";
@@ -22,6 +22,17 @@ async function fitsViewport(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
     page.viewportSize()!.width,
   );
+}
+
+async function periodPlacement(heading: Locator, period: Locator, wraps: boolean) {
+  await expect(heading).toBeVisible();
+  const title = (await heading.boundingBox())!;
+  const control = (await period.boundingBox())!;
+  if (wraps) expect(control.y).toBeGreaterThanOrEqual(title.y + title.height);
+  else {
+    expect(control.x).toBeGreaterThanOrEqual(title.x + title.width);
+    expect(control.y).toBeLessThan(title.y + title.height);
+  }
 }
 
 test("canceling a mail preview returns focus to the composer opener", async ({
@@ -257,4 +268,110 @@ test("admin screens, protected account changes and loss of the broadcast respons
   await expect(broadcast.getByRole("button", { name: labels.broadcastNew })).toBeEnabled();
   await fitsViewport(page);
   await expect(page.getByRole("region", { name: labels.journal })).toBeVisible();
+});
+
+test("activity period persists across screens and preserves list controls while resetting the page", async ({
+  page, request, baseURL, isMobile,
+}) => {
+  const seed = await request.post("/api/__synthetic__/admin?with_activity=true", {
+    headers: { Origin: new URL(baseURL!).origin },
+  });
+  expect(seed.ok()).toBeTruthy();
+  const { owner_email, target_email, target_id } = await seed.json() as {
+    owner_email: string; target_email: string; target_id: string;
+  };
+  const labels = isMobile ? adminRu : adminEn;
+  const inPeriod = (label: string, days: number) => label.replace("{{days}}", String(days));
+  await signIn(page, owner_email, !isMobile);
+  const admin = page.getByRole("link", { name: labels.title, exact: true });
+  await admin.click();
+  const period = page.getByRole("group", { name: labels.activityPeriod, exact: true });
+  const weekly = period.getByRole("radio", { name: inPeriod(labels.periodDays, 7), exact: true });
+  const monthlyPeriod = period.getByRole("radio", { name: inPeriod(labels.periodDays, 30), exact: true });
+  await expect(weekly).toBeChecked();
+  await periodPlacement(page.getByRole("heading", { name: labels.overview, exact: true }), period, false);
+  const active = page.locator("dl.admin-metrics > div").filter({
+    hasText: inPeriod(labels.active_users, 7),
+  });
+  await expect(active.locator("dd")).toBeVisible();
+  const weeklyActive = Number((await active.locator("dd").innerText()).replace(/\D/g, ""));
+  await fitsViewport(page);
+
+  await page.getByRole("link", { name: labels.users, exact: true }).click();
+  if (!isMobile) {
+    await periodPlacement(page.getByRole("heading", { name: labels.users, exact: true }), period, false);
+  }
+  const search = page.getByRole("searchbox", { name: labels.search });
+  const prefix = target_email.slice(0, target_email.indexOf("@"));
+  await search.fill(prefix);
+  await page.getByRole("button", { name: labels.find, exact: true }).click();
+  const quota = page.getByRole("checkbox", { name: labels.quotaExemptOnly });
+  await quota.check();
+  const sort = page.getByRole("combobox", { name: labels.sort, exact: true });
+  const direction = page.getByRole("combobox", { name: labels.order, exact: true });
+  await sort.selectOption("activity_at");
+  await direction.selectOption("asc");
+  const row = page.getByRole("listitem").filter({ has: page.getByRole("link", { name: target_email, exact: true }) });
+  await expect(row.getByText(inPeriod(labels.addedInPeriod, 7))).toBeVisible();
+  await expect(row.getByText("0", { exact: true })).toBeVisible();
+  await expect(page.getByText(labels.noActivityDate, { exact: true }).first()).toBeVisible();
+  await page.getByRole("button", { name: labels.next, exact: true }).click();
+  await expect(page.getByText(labels.page.replace("{{page}}", "2"), { exact: true })).toBeVisible();
+
+  if (isMobile) await monthlyPeriod.check();
+  else {
+    await weekly.focus();
+    await weekly.press("ArrowRight");
+    await expect(monthlyPeriod).toBeFocused();
+  }
+  await expect(monthlyPeriod).toBeChecked();
+  await expect(page.getByText(labels.page.replace("{{page}}", "1"), { exact: true })).toBeVisible();
+  await expect(search).toHaveValue(prefix);
+  await expect(quota).toBeChecked();
+  await expect(sort).toHaveValue("activity_at");
+  await expect(direction).toHaveValue("asc");
+  await expect(row.getByText(inPeriod(labels.addedInPeriod, 30))).toBeVisible();
+  await expect(row.getByText("1", { exact: true })).toBeVisible();
+  await fitsViewport(page);
+
+  await row.getByRole("link", { name: target_email, exact: true }).click();
+  await expect(monthlyPeriod).toBeChecked();
+  await periodPlacement(page.getByRole("heading", { name: labels.card, exact: true }), period, isMobile);
+  const summary = page.getByRole("region", { name: inPeriod(labels.activitySummary, 30) });
+  await expect(summary.locator("dt")).toHaveText([labels.added, labels.updated, labels.removed, labels.reportsReady]);
+  await expect(summary.locator("dd")).toHaveText(["1", "0", "0", "0"]);
+  await expect(page.getByText(labels.created, { exact: true })).toBeVisible();
+  await expect(page.getByText(labels.lastActivity, { exact: true })).toBeVisible();
+  const management = page.getByRole("region", { name: labels.accountManagement, exact: true });
+  const copy = management.getByRole("button", { name: labels.copyId, exact: true });
+  const copyFeedback = management.getByRole("status");
+  const quotaAction = management.getByRole("button", { name: labels.revokeQuota, exact: true });
+  const quotaTop = () => quotaAction.evaluate(button => button.getBoundingClientRect().top + window.scrollY);
+  const initialQuotaTop = await quotaTop();
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"], {
+    origin: new URL(baseURL!).origin,
+  });
+  if (isMobile) await copy.tap();
+  else {
+    await copy.focus();
+    await copy.press("Enter");
+    await expect(copy).toBeFocused();
+  }
+  await expect(copyFeedback).toHaveText(labels.idCopied);
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(target_id);
+  expect(await quotaTop()).toBe(initialQuotaTop);
+  await expect(copyFeedback).toBeEmpty({ timeout: 3_000 });
+  expect(await quotaTop()).toBe(initialQuotaTop);
+  await fitsViewport(page);
+
+  await page.getByRole("link", { name: labels.overview, exact: true }).click();
+  await expect(monthlyPeriod).toBeChecked();
+  await expect(page.getByText(inPeriod(labels.registrations, 30))).toBeVisible();
+  const monthly = page.locator("dl.admin-metrics > div").filter({
+    hasText: inPeriod(labels.active_users, 30),
+  }).locator("dd");
+  await expect(monthly).toBeVisible();
+  expect(Number((await monthly.innerText()).replace(/\D/g, ""))).toBeGreaterThan(weeklyActive);
+  await page.reload();
+  await expect(weekly).toBeChecked();
 });

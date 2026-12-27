@@ -8,6 +8,7 @@ from typing import Any
 from pydantic import BaseModel
 from pydantic.json_schema import models_json_schema
 
+from peakflow.activity.limits import DEFAULT_PERIOD
 from peakflow.branding import BRAND_EN
 from peakflow.contract import models as m
 from peakflow.contract.constraints import form_constraints
@@ -93,6 +94,18 @@ def build_openapi() -> dict[str, Any]:
                     "in": "query",
                     "required": False,
                     "schema": {"type": "string", "default": "UTC"},
+                }
+            )
+        if endpoint.name in ("adminOverview", "adminUser"):
+            parameters.append(
+                {
+                    "name": "period_days",
+                    "in": "query",
+                    "required": False,
+                    "schema": {
+                        "$ref": "#/components/schemas/ActivityPeriod",
+                        "default": DEFAULT_PERIOD.value,
+                    },
                 }
             )
         if endpoint.name == "reportFile":

@@ -4,7 +4,7 @@ import logging
 import os
 import subprocess
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event, Thread
@@ -17,6 +17,8 @@ from celery import Celery  # type: ignore[import-untyped]
 from fastapi import Request
 from sqlalchemy import Engine, create_engine, text
 
+from peakflow.activity.service import Event as ActivityEvent
+from peakflow.activity.service import record
 from peakflow.admin.owner import change_owner
 from peakflow.app import create_app
 from peakflow.auth.passwords import password_hash
@@ -71,8 +73,8 @@ class SyntheticControls:
                     return {"code": payload["code"]}
         return {"code": None}
 
-    def admin_fixture(self) -> dict[str, str]:
-        """Подготовить два вымышленных аккаунта только в одноразовой E2E-схеме."""
+    def admin_fixture(self, with_activity: bool = False) -> dict[str, str]:
+        """Подготовить вымышленные аккаунты только в одноразовой E2E-схеме."""
         owner, target = uuid4(), uuid4()
         owner_email = f"qa-owner-{owner.hex[:8]}@example.invalid"
         target_email = f"qa-user-{target.hex[:8]}@example.invalid"
@@ -101,7 +103,32 @@ class SyntheticControls:
                 {"am": uuid4(), "pm": uuid4(), "target": target},
             )
         change_owner(self.engine, owner, owner_email, True, utc_now())
+        if with_activity:
+            self.seed_activity(target, target_email.split("@")[0], encoded)
         return {"owner_email": owner_email, "target_email": target_email, "target_id": str(target)}
+
+    def seed_activity(self, target: UUID, prefix: str, encoded: str) -> None:
+        """Вывести цель за границу недели и создать более одной страницы по фильтру."""
+        with self.engine.begin() as db:
+            db.execute(
+                text("""
+                    INSERT INTO accounts (id,email,email_key,password_hash,report_quota_exempt)
+                    SELECT gen_random_uuid(), email, email, :hash, true
+                    FROM (
+                        SELECT :prefix || '-' || i || '@example.invalid' AS email
+                        FROM generate_series(1, 25) i
+                    ) AS synthetic
+                """),
+                {"prefix": prefix, "hash": encoded},
+            )
+            db.execute(
+                text("UPDATE accounts SET report_quota_exempt=true WHERE id=:target"),
+                {"target": target},
+            )
+        record(
+            self.engine,
+            ActivityEvent(target, "measurement_create", uuid4(), utc_now() - timedelta(days=8)),
+        )
 
     def admin_drain(self, operation_id: UUID) -> dict[str, int]:
         """Провести Worker с управляемым SMTP-исходом только для тестовой операции."""

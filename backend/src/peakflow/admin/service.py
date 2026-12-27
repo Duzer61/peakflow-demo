@@ -113,14 +113,16 @@ class AdminService:
             require_role(access.admin_role)
             match action:
                 case "adminOverview":
-                    return read.overview(q, now)
+                    return read.overview(q, now, dto.AdminPeriod.model_validate(data).period_days)
                 case "adminUsers":
-                    return read.users(q, dto.AdminUsersQuery.model_validate(data))
+                    return read.users(q, dto.AdminUsersQuery.model_validate(data), now)
                 case "adminJournal":
                     return read.journal(q, now, dto.AdminPage.model_validate(data).page)
                 case "adminUser":
                     assert target is not None
-                    return read.account_card(q, target, now)
+                    return read.account_card(
+                        q, target, now, dto.AdminPeriod.model_validate(data).period_days
+                    )
                 case "adminMailResult":
                     assert target is not None
                     result = read.mail_result(q, target, now)

@@ -705,6 +705,12 @@ export interface components {
         };
         /** @enum {string} */
         AccountRole: "user" | "admin" | "owner";
+        /**
+         * ActivityPeriod
+         * @description Разрешённые API периоды в сутках по серверному времени.
+         * @enum {integer}
+         */
+        ActivityPeriod: 7 | 30;
         Address: string;
         /**
          * AdminChanged
@@ -856,6 +862,8 @@ export interface components {
          * @description Показатели живых аккаунтов и последнее состояние массовой рассылки.
          */
         AdminOverview: {
+            /** Active Users */
+            active_users: number;
             broadcast: components["schemas"]["AdminJournalEntry"] | null;
             /** Captcha Successful */
             captcha_successful: number;
@@ -905,9 +913,11 @@ export interface components {
         };
         /**
          * AdminUser
-         * @description Единственное поле из дневника - число существующих записей.
+         * @description Даты и счётчики аккаунта без содержимого записей.
          */
         AdminUser: {
+            /** Activity At */
+            activity_at: string | null;
             /**
              * Created At
              * Format: date-time
@@ -925,13 +935,17 @@ export interface components {
             last_login_at: string | null;
             /** Measurements */
             measurements: number;
+            /** Measurements Added */
+            measurements_added: number;
             role: components["schemas"]["AccountRole"];
         };
         /**
          * AdminUserCard
-         * @description PDF-право и последнее письмо для действий по выбранному аккаунту.
+         * @description Разбивка активности, PDF-право и последнее письмо.
          */
         AdminUserCard: {
+            /** Activity At */
+            activity_at: string | null;
             /**
              * Created At
              * Format: date-time
@@ -950,8 +964,16 @@ export interface components {
             last_mail: components["schemas"]["AdminJournalEntry"] | null;
             /** Measurements */
             measurements: number;
+            /** Measurements Added */
+            measurements_added: number;
+            /** Measurements Deleted */
+            measurements_deleted: number;
+            /** Measurements Updated */
+            measurements_updated: number;
             /** Report Quota Exempt */
             report_quota_exempt: boolean;
+            /** Reports Ready */
+            reports_ready: number;
             role: components["schemas"]["AccountRole"];
         };
         /**
@@ -976,6 +998,8 @@ export interface components {
              * @default 1
              */
             page: number;
+            /** @default 7 */
+            period_days: components["schemas"]["ActivityPeriod"];
             /**
              * Quota Exempt Only
              * @default false
@@ -1375,6 +1399,11 @@ export interface components {
         MeasurementCreate: {
             measurement: components["schemas"]["MeasurementInput"];
             operation: components["schemas"]["OperationPermit"];
+            /**
+             * Undo Deletion Id
+             * @default null
+             */
+            undo_deletion_id: string | null;
         };
         /**
          * MeasurementInput
@@ -1887,7 +1916,7 @@ export interface components {
         };
         Token: string;
         /** @enum {string} */
-        UserSort: "created_at" | "last_login_at" | "measurements" | "role";
+        UserSort: "created_at" | "last_login_at" | "activity_at" | "measurements" | "measurements_added" | "role";
         /** @enum {string} */
         Zone: "red" | "yellow" | "green";
         /**
@@ -2859,7 +2888,9 @@ export interface operations {
     };
     adminOverview: {
         parameters: {
-            query?: never;
+            query?: {
+                period_days?: components["schemas"]["ActivityPeriod"];
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -3091,7 +3122,9 @@ export interface operations {
     };
     adminUser: {
         parameters: {
-            query?: never;
+            query?: {
+                period_days?: components["schemas"]["ActivityPeriod"];
+            };
             header?: never;
             path: {
                 account_id: string;

@@ -21,9 +21,9 @@ test("the completed overview result unlocks broadcast even when the lookup cache
     pdf_exempt: null,
     mail: { total: 2, pending: 2, accepted: 0, failed: 0, unknown: 0, skipped: 0 },
   };
-  const overview = { total: 2, registrations: 2, logins: 1, captcha_successful: 12345, tracking_started_at: null, broadcast: operation };
+  const overview = { total: 2, registrations: 2, active_users: 1, logins: 1, captcha_successful: 12345, tracking_started_at: null, broadcast: operation };
   const query = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
-  const overviewKey = ["admin", identity, "overview"];
+  const overviewKey = ["admin", identity, "overview", 7];
   const storageKey = `peakflow.admin.broadcast.${identity}`;
   sessionStorage.setItem(storageKey, operation.id);
   query.setQueryData(overviewKey, overview);
@@ -32,7 +32,7 @@ test("the completed overview result unlocks broadcast even when the lookup cache
 
   try {
     render(<QueryClientProvider client={query}>
-      <Overview api={adminApi(() => "")} identity={identity} accountEmail="owner@example.invalid" />
+      <Overview api={adminApi(() => "")} identity={identity} accountEmail="owner@example.invalid" period={7} />
     </QueryClientProvider>);
     const broadcast = within(screen.getByRole("region", { name: adminEn.broadcast }));
     expect(screen.getByText(adminEn.captcha_successful)).toBeVisible();
